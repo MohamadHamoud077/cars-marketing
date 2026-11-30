@@ -1,331 +1,343 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback } from 'react';
+import axiosInstance from '../api/axios';
 
-export interface Car {
-  id: string;
-  make: string;
+export type CarListing = {
+  slug: string;
+  first_image: string | "";
+  brand: string;
   model: string;
-  year: number;
-  price: number;
+  price: string;
+  manufacture_year: number;
   mileage: number;
-  fuelType: string;
+  fuel_type: string;
   transmission: string;
-  description: string;
-  images: string[];
   location: string;
-  sellerId: string;
-  sellerName: string;
-  sellerPhone: string;
-  isPremium: boolean;
-  status: 'active' | 'reserved' | 'sold' | 'pending';
-  createdAt: Date;
-}
+  status: string;
+  is_new: boolean;
+  premium_expiration_date: string | null;
+  wheel_drive?: string;
+  seats?: number;
+  color?: string;
+  horsepower?: number;
+  gears?: number;
+  top_speed?: number;
+  prev_owners_number?: number;
+  is_premium_listing: boolean;
+  seller: string;
+  seller_phone?: string;
+  created_at: Date | string;
+  premium_priority?: number; // Optional field for premium priority
+};
+
+export type CarDetails = {
+  id: number;
+  images: {
+    image: string | "";
+    caption: string | null;
+  }[];
+  seller: string;
+  brand: string;
+  model: string;
+  slug: string;
+  description: string;
+  price: string;
+  mileage: number;
+  manufacture_year: number;
+  status: string;
+  fuel_type: string;
+  transmission: string;
+  wheel_drive: string;
+  seats: number;
+  horsepower: number;
+  gears: number;
+  top_speed: number;
+  color: string;
+  is_new: boolean;
+  is_premium_listing: boolean;
+  prev_owners_number: number;
+  location: string;
+  condition_notes: string;
+  created_at: Date | string;
+  updated_at: string;
+  premium_expires_at: string | null;
+  seller_phone: string;
+};
+
+export type CarCreateOrUpdateData = {
+  brand: string;
+  model: string;
+  description: string;
+  price: string;
+  mileage: number;
+  manufacture_year: number;
+  status: string;
+  fuel_type: string;
+  transmission: string;
+  wheel_drive: string;
+  seats: number;
+  horsepower: number;
+  gears: number;
+  top_speed: number;
+  color: string;
+  is_new: boolean;
+  is_premium_listing: boolean;
+  prev_owners_number: number;
+  location: string;
+  condition_notes: string;
+  wants_premium: boolean;
+  seller_phone: string;
+};
 
 interface CarsContextType {
-  cars: Car[];
-  addCar: (car: Omit<Car, 'id' | 'createdAt'>) => void;
-  updateCar: (id: string, updates: Partial<Car>) => void;
-  deleteCar: (id: string) => void;
-  getCar: (id: string) => Car | undefined;
-  getFilteredCars: (filters: CarFilters) => Car[];
+  cars: CarListing[];
+  isLoading: boolean;
+  error: string | null;
+  addCar: (car: CarCreateOrUpdateData) => Promise<CarListing>;
+  updateCar: (slug: string, updates: Partial<CarCreateOrUpdateData>) => Promise<CarListing>;
+  deleteCar: (slug: string) => Promise<void>;
+  getCar: (slug: string) => Promise<CarDetails | undefined>;
+  getFilteredCars: (filters: CarFilters) => CarListing[];
+  refreshCars: () => Promise<void>;
+  fetchFavouriteCars: () => Promise<CarListing[]>;
+  fetchUserCars: () => Promise<CarListing[]>;
+  addToFavorites: (carSlug: string) => Promise<boolean>;
+  removeFromFavorites: (carSlug: string) => Promise<boolean>;
+  searchCars: (searchTerm: string) => Promise<CarListing[]>; // <-- Add this line
 }
 
 export interface CarFilters {
   make?: string;
+  brand?: string;
   priceMin?: number;
   priceMax?: number;
   yearMin?: number;
   yearMax?: number;
   fuelType?: string;
+  fuel_type?: string;
   transmission?: string;
   location?: string;
   search?: string;
+  category?: string;
+  color?: string;
+  is_new?: boolean;
+  wheel_drive?: string;
 }
 
 const CarsContext = createContext<CarsContextType | undefined>(undefined);
 
-// Mock data
-const mockCars: Car[] = [
-  {
-    id: '1',
-    make: 'Toyota',
-    model: 'Camry',
-    year: 2022,
-    price: 28500,
-    mileage: 15000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Excellent condition Toyota Camry with low mileage. Perfect for daily commuting.',
-    images: ['https://images.pexels.com/photos/116675/pexels-photo-116675.jpeg'],
-    location: 'New York, NY',
-    sellerId: '2',
-    sellerName: 'John Smith',
-    sellerPhone: '(555) 123-4567',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-01-15')
-  },
-  {
-    id: '2',
-    make: 'Honda',
-    model: 'Civic',
-    year: 2021,
-    price: 24000,
-    mileage: 25000,
-    fuelType: 'Gasoline',
-    transmission: 'Manual',
-    description: 'Sporty Honda Civic with excellent fuel economy. Well maintained.',
-    images: ['https://images.pexels.com/photos/3764984/pexels-photo-3764984.jpeg'],
-    location: 'Los Angeles, CA',
-    sellerId: '3',
-    sellerName: 'Sarah Johnson',
-    sellerPhone: '(555) 987-6543',
-    isPremium: false,
-    status: 'active',
-    createdAt: new Date('2024-01-20')
-  },
-  {
-    id: '3',
-    make: 'BMW',
-    model: 'X5',
-    year: 2023,
-    price: 65000,
-    mileage: 8000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Luxury BMW X5 with premium features and low mileage.',
-    images: ['https://images.pexels.com/photos/241316/pexels-photo-241316.jpeg'],
-    location: 'Miami, FL',
-    sellerId: '4',
-    sellerName: 'Mike Wilson',
-    sellerPhone: '(555) 456-7890',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-01-25')
-  },
-  {
-    id: '4',
-    make: 'Tesla',
-    model: 'Model 3',
-    year: 2022,
-    price: 45000,
-    mileage: 12000,
-    fuelType: 'Electric',
-    transmission: 'Automatic',
-    description: 'Tesla Model 3 with autopilot features and excellent range.',
-    images: ['https://images.pexels.com/photos/193991/pexels-photo-193991.jpeg'],
-    location: 'Seattle, WA',
-    sellerId: '5',
-    sellerName: 'Emma Davis',
-    sellerPhone: '(555) 321-9876',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-01')
-  },
-  {
-    id: '5',
-    make: 'Mercedes',
-    model: 'C-Class',
-    year: 2023,
-    price: 52000,
-    mileage: 5000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Luxury Mercedes C-Class with premium interior and advanced safety features.',
-    images: ['https://images.pexels.com/photos/170811/pexels-photo-170811.jpeg'],
-    location: 'Chicago, IL',
-    sellerId: '6',
-    sellerName: 'David Brown',
-    sellerPhone: '(555) 654-3210',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-05')
-  },
-  {
-    id: '6',
-    make: 'Audi',
-    model: 'A4',
-    year: 2022,
-    price: 48000,
-    mileage: 18000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Sporty Audi A4 with quattro all-wheel drive and premium sound system.',
-    images: ['https://images.pexels.com/photos/112460/pexels-photo-112460.jpeg'],
-    location: 'Boston, MA',
-    sellerId: '7',
-    sellerName: 'Lisa Wilson',
-    sellerPhone: '(555) 789-0123',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-08')
-  },
-  {
-    id: '7',
-    make: 'Ford',
-    model: 'Mustang',
-    year: 2023,
-    price: 42000,
-    mileage: 3000,
-    fuelType: 'Gasoline',
-    transmission: 'Manual',
-    description: 'Classic Ford Mustang with powerful V8 engine and iconic design.',
-    images: ['https://images.pexels.com/photos/544542/pexels-photo-544542.jpeg'],
-    location: 'Dallas, TX',
-    sellerId: '8',
-    sellerName: 'Mark Johnson',
-    sellerPhone: '(555) 456-7891',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-10')
-  },
-  {
-    id: '8',
-    make: 'Chevrolet',
-    model: 'Camaro',
-    year: 2022,
-    price: 38000,
-    mileage: 12000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Powerful Chevrolet Camaro with sport package and premium wheels.',
-    images: ['https://images.pexels.com/photos/358070/pexels-photo-358070.jpeg'],
-    location: 'Phoenix, AZ',
-    sellerId: '9',
-    sellerName: 'Jennifer Davis',
-    sellerPhone: '(555) 234-5678',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-12')
-  },
-  {
-    id: '9',
-    make: 'Nissan',
-    model: 'Altima',
-    year: 2021,
-    price: 26000,
-    mileage: 22000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Reliable Nissan Altima with excellent fuel economy and comfortable interior.',
-    images: ['https://images.pexels.com/photos/1719648/pexels-photo-1719648.jpeg'],
-    location: 'Atlanta, GA',
-    sellerId: '10',
-    sellerName: 'Robert Miller',
-    sellerPhone: '(555) 345-6789',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-15')
-  },
-  {
-    id: '10',
-    make: 'Toyota',
-    model: 'RAV4',
-    year: 2023,
-    price: 35000,
-    mileage: 8000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Compact SUV with all-wheel drive and excellent safety ratings.',
-    images: ['https://images.pexels.com/photos/1592384/pexels-photo-1592384.jpeg'],
-    location: 'Denver, CO',
-    sellerId: '11',
-    sellerName: 'Amanda Wilson',
-    sellerPhone: '(555) 567-8901',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-18')
-  },
-  {
-    id: '11',
-    make: 'Ford',
-    model: 'F-150',
-    year: 2022,
-    price: 48000,
-    mileage: 15000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Powerful pickup truck with towing capacity and crew cab.',
-    images: ['https://images.pexels.com/photos/1335077/pexels-photo-1335077.jpeg'],
-    location: 'Houston, TX',
-    sellerId: '12',
-    sellerName: 'James Rodriguez',
-    sellerPhone: '(555) 678-9012',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-20')
-  },
-  {
-    id: '12',
-    make: 'Lexus',
-    model: 'ES',
-    year: 2023,
-    price: 55000,
-    mileage: 6000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Luxury sedan with premium interior and advanced technology.',
-    images: ['https://images.pexels.com/photos/3802510/pexels-photo-3802510.jpeg'],
-    location: 'San Francisco, CA',
-    sellerId: '13',
-    sellerName: 'Michelle Chen',
-    sellerPhone: '(555) 789-0123',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-22')
-  },
-  {
-    id: '13',
-    make: 'Honda',
-    model: 'Odyssey',
-    year: 2022,
-    price: 38000,
-    mileage: 12000,
-    fuelType: 'Gasoline',
-    transmission: 'Automatic',
-    description: 'Family minivan with spacious interior and entertainment system.',
-    images: ['https://images.pexels.com/photos/1592384/pexels-photo-1592384.jpeg'],
-    location: 'Orlando, FL',
-    sellerId: '14',
-    sellerName: 'Kevin Thompson',
-    sellerPhone: '(555) 890-1234',
-    isPremium: true,
-    status: 'active',
-    createdAt: new Date('2024-02-25')
-  }
-];
-
 export const CarsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [cars, setCars] = useState<Car[]>(mockCars);
+  const [cars, setCars] = useState<CarListing[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const addCar = (carData: Omit<Car, 'id' | 'createdAt'>) => {
-    const newCar: Car = {
-      ...carData,
-      id: Date.now().toString(),
-      createdAt: new Date()
-    };
-    setCars(prev => [...prev, newCar]);
+  // Add this utility function to sort cars by premium priority
+  const sortCarsByPriority = (cars: CarListing[]) => {
+    return [...cars].sort((a, b) => {
+      // First sort by premium status and priority
+      if (a.is_premium_listing && !b.is_premium_listing) return -1;
+      if (!a.is_premium_listing && b.is_premium_listing) return 1;
+      
+      // If both are premium, sort by priority score (higher first)
+      if (a.is_premium_listing && b.is_premium_listing) {
+        const priorityDiff = (b.premium_priority || 0) - (a.premium_priority || 0);
+        if (priorityDiff !== 0) return priorityDiff;
+      }
+      
+      // For same priority or non-premium cars, sort by creation date (newer first)
+      const dateA = new Date(a.created_at || 0);
+      const dateB = new Date(b.created_at || 0);
+      return dateB.getTime() - dateA.getTime();
+    });
   };
 
-  const updateCar = (id: string, updates: Partial<Car>) => {
-    setCars(prev => prev.map(car => 
-      car.id === id ? { ...car, ...updates } : car
-    ));
+  // Fetch cars from API
+  const fetchCars = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const response = await axiosInstance.get('/cars/');
+      setCars(response.data.results || response.data);
+    } catch (error: any) {
+      console.error('Error fetching cars:', error);
+      setError(error.response?.data?.detail || 'Failed to fetch cars');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const deleteCar = (id: string) => {
-    setCars(prev => prev.filter(car => car.id !== id));
+  // MEMOIZED: Fetch user's cars - this prevents recreation on every render
+  const fetchUserCars = useCallback(async (): Promise<CarListing[]> => {
+    try {
+      setError(null);
+      const response = await axiosInstance.get('/cars/mycars/');
+      return response.data.results || response.data;
+    } catch (error: any) {
+      console.error('Error fetching user cars:', error);
+      setError(error.response?.data?.detail || 'Failed to fetch user cars');
+      return [];
+    }
+  }, []); // Empty dependency array since axiosInstance is stable
+
+  // MEMOIZED: Fetch favourite cars - this prevents recreation on every render
+  const fetchFavouriteCars = useCallback(async (): Promise<CarListing[]> => {
+    try {
+      setError(null);
+      const response = await axiosInstance.get('/favourites/');
+      
+      // Handle different response formats
+      let favoritesData = response.data;
+      
+      // If response is an array of favorite objects with car data
+      if (Array.isArray(favoritesData) && favoritesData.length > 0 && favoritesData[0].car) {
+        return favoritesData.map(favorite => favorite.car);
+      }
+      
+      // If response is direct array of cars or has results property
+      return favoritesData.results || favoritesData;
+    } catch (error: any) {
+      console.error('Error fetching favourite cars:', error);
+      setError(error.response?.data?.detail || 'Failed to fetch favourite cars');
+      return [];
+    }
+  }, []); // Empty dependency array since axiosInstance is stable
+
+  // MEMOIZED: Add to favorites
+  const addToFavorites = useCallback(async (carSlug: string): Promise<boolean> => {
+    try {
+      setError(null);
+      await axiosInstance.post('/favourites/add/', { car_slug: carSlug });
+      return true;
+    } catch (error: any) {
+      console.error('Error adding to favorites:', error);
+      setError(error.response?.data?.detail || error.response?.data?.error || 'Failed to add to favorites');
+      return false;
+    }
+  }, []);
+
+  // MEMOIZED: Remove from favorites
+  const removeFromFavorites = useCallback(async (carSlug: string): Promise<boolean> => {
+    try {
+      setError(null);
+      await axiosInstance.post('/favourites/remove/', { car_slug: carSlug });
+      return true;
+    } catch (error: any) {
+      console.error('Error removing from favorites:', error);
+      setError(error.response?.data?.detail || error.response?.data?.error || 'Failed to remove from favorites');
+      return false;
+    }
+  }, []);
+
+  // Initial fetch
+  useEffect(() => {
+    fetchCars();
+  }, []);
+
+  const addCar = async (carData: CarCreateOrUpdateData): Promise<CarListing> => {
+    try {
+      setError(null);
+      
+      // Prepare data for API
+      const apiData = {
+        ...carData,
+        price: carData.price.toString(),
+        // Handle premium listing logic
+        is_premium_listing: carData.wants_premium,
+      };
+
+      // Remove wants_premium from API data as it's not a backend field
+      const { wants_premium, ...cleanApiData } = apiData;
+
+      const response = await axiosInstance.post('/cars/', cleanApiData);
+      const createdCar: CarListing = response.data;
+      
+      // Add to local state
+      setCars(prev => [createdCar, ...prev]);
+      
+      // If premium was selected and payment processing is needed
+      if (carData.wants_premium) {
+        // Here you would typically handle the payment processing
+        console.log('Premium listing selected - payment processing should be handled');
+      }
+      
+      return createdCar;
+      
+    } catch (error: any) {
+      console.error('Error adding car:', error);
+      const errorMessage = error.response?.data?.detail || 
+                          error.response?.data?.message || 
+                          'Failed to add car';
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    }
   };
 
-  const getCar = (id: string) => {
-    return cars.find(car => car.id === id);
+  const updateCar = async (slug: string, updates: Partial<CarCreateOrUpdateData>): Promise<CarListing> => {
+    try {
+      setError(null);
+      // Prepare updates for API
+      const apiUpdates = {
+        ...updates,
+        price: updates.price ? updates.price.toString() : undefined,
+      };
+      const response = await axiosInstance.patch(`/cars/${slug}/`, apiUpdates);
+      const updatedCar: CarListing = response.data;
+      // Update local state
+      setCars(prev => prev.map(car => 
+        car.slug === slug ? { ...car, ...updatedCar } : car
+      ));
+      return updatedCar;
+    } catch (error: any) {
+      console.error('Error updating car:', error);
+      const errorMessage = error.response?.data?.detail || error.response?.data?.message || error.message || 'Failed to update car';
+      setError(errorMessage);
+      throw error;
+    }
   };
 
-  const getFilteredCars = (filters: CarFilters) => {
+  const deleteCar = async (slug: string): Promise<void> => {
+    try {
+      setError(null);
+      
+      await axiosInstance.delete(`/cars/${slug}/`);
+      
+      // Remove from local state
+      setCars(prev => prev.filter(car => car.slug !== slug));
+      
+    } catch (error: any) {
+      console.error('Error deleting car:', error);
+      const errorMessage = error.response?.data?.detail || 'Failed to delete car';
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    }
+  };
+
+  const getCar = async (slug: string): Promise<CarDetails | undefined> => {
+    try {
+      setError(null);
+      
+      const response = await axiosInstance.get(`/cars/${slug}/`);
+      const carDetails: CarDetails = response.data;
+      
+      return carDetails;
+      
+    } catch (error: any) {
+      console.error('Error fetching car details:', error);
+      const errorMessage = error.response?.data?.detail || 'Failed to fetch car details';
+      setError(errorMessage);
+      return undefined;
+    }
+  };
+
+  const refreshCars = async (): Promise<void> => {
+    await fetchCars();
+  };
+
+  const getFilteredCars = (filters: CarFilters): CarListing[] => {
     return cars.filter(car => {
       // Category filtering - show cars that match the category
       if (filters.category) {
         const category = filters.category.toLowerCase();
-        const carInfo = `${car.make} ${car.model} ${car.description}`.toLowerCase();
+        const carInfo = `${car.brand} ${car.model}`.toLowerCase();
         
         switch (category) {
           case 'sedans':
@@ -345,14 +357,14 @@ export const CarsProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 !carInfo.includes('tacoma')) return false;
             break;
           case 'electric':
-            if (car.fuelType !== 'Electric' && car.fuelType !== 'Hybrid' && 
+            if (car.fuel_type !== 'Electric' && car.fuel_type !== 'Hybrid' && 
                 !carInfo.includes('tesla') && !carInfo.includes('electric') && 
                 !carInfo.includes('hybrid')) return false;
             break;
           case 'luxury':
             if (!carInfo.includes('bmw') && !carInfo.includes('mercedes') && 
                 !carInfo.includes('audi') && !carInfo.includes('lexus') && 
-                !carInfo.includes('porsche') && car.price < 40000) return false;
+                !carInfo.includes('porsche') && parseFloat(car.price) < 40000) return false;
             break;
           case 'family cars':
             if (!carInfo.includes('odyssey') && !carInfo.includes('sienna') && 
@@ -364,34 +376,88 @@ export const CarsProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         }
       }
       
-      if (filters.make && car.make.toLowerCase() !== filters.make.toLowerCase()) return false;
-      if (filters.priceMin && car.price < filters.priceMin) return false;
-      if (filters.priceMax && car.price > filters.priceMax) return false;
-      if (filters.yearMin && car.year < filters.yearMin) return false;
-      if (filters.yearMax && car.year > filters.yearMax) return false;
-      if (filters.fuelType && car.fuelType.toLowerCase() !== filters.fuelType.toLowerCase()) return false;
+      // Brand/Make filtering (support both field names)
+      if (filters.make && car.brand.toLowerCase() !== filters.make.toLowerCase()) return false;
+      if (filters.brand && car.brand.toLowerCase() !== filters.brand.toLowerCase()) return false;
+      
+      // Price filtering
+      const carPrice = parseFloat(car.price);
+      if (filters.priceMin && carPrice < filters.priceMin) return false;
+      if (filters.priceMax && carPrice > filters.priceMax) return false;
+      
+      // Year filtering
+      if (filters.yearMin && car.manufacture_year < filters.yearMin) return false;
+      if (filters.yearMax && car.manufacture_year > filters.yearMax) return false;
+      
+      // Fuel type filtering (support both field names)
+      if (filters.fuelType && car.fuel_type.toLowerCase() !== filters.fuelType.toLowerCase()) return false;
+      if (filters.fuel_type && car.fuel_type.toLowerCase() !== filters.fuel_type.toLowerCase()) return false;
+      
+      // Transmission filtering
       if (filters.transmission && car.transmission.toLowerCase() !== filters.transmission.toLowerCase()) return false;
+      
+      // Location filtering
       if (filters.location && !car.location.toLowerCase().includes(filters.location.toLowerCase())) return false;
+      
+      // Color filtering
+      if (filters.color && car.color && car.color.toLowerCase() !== filters.color.toLowerCase()) return false;
+      
+      // Condition filtering
+      if (filters.is_new !== undefined && car.is_new !== filters.is_new) return false;
+      
+      // Wheel drive filtering
+      if (filters.wheel_drive && car.wheel_drive && car.wheel_drive.toLowerCase() !== filters.wheel_drive.toLowerCase()) return false;
+      
+      // Search filtering
       if (filters.search) {
         const searchTerm = filters.search.toLowerCase();
         return (
-          car.make.toLowerCase().includes(searchTerm) ||
+          car.brand.toLowerCase().includes(searchTerm) ||
           car.model.toLowerCase().includes(searchTerm) ||
-          car.description.toLowerCase().includes(searchTerm)
+          car.location.toLowerCase().includes(searchTerm) ||
+          (car.color && car.color.toLowerCase().includes(searchTerm))
         );
       }
+      
       return true;
     });
+  };
+
+  const searchCars = async (searchTerm: string): Promise<CarListing[]> => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const response = await axiosInstance.get('/cars/', {
+        params: { search: searchTerm }
+      });
+      // Sort results with premium priority
+      const sortedResults = sortCarsByPriority(response.data.results || response.data);
+    
+      return sortedResults;
+    } catch (error: any) {
+      setError(error.response?.data?.detail || 'Failed to search cars');
+      return [];
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
     <CarsContext.Provider value={{
       cars,
+      isLoading,
+      error,
       addCar,
       updateCar,
       deleteCar,
       getCar,
-      getFilteredCars
+      getFilteredCars,
+      refreshCars,
+      fetchFavouriteCars,
+      fetchUserCars,
+      addToFavorites,
+      removeFromFavorites,
+      searchCars // <-- Add this line
     }}>
       {children}
     </CarsContext.Provider>

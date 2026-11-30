@@ -1,31 +1,44 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { 
-  ArrowLeft, 
-  Heart, 
-  Share2, 
-  Phone, 
-  Mail, 
-  MapPin, 
-  Calendar, 
-  Settings, 
-  Fuel, 
+import {
+  ArrowLeft,
+  Heart,
+  Share2,
+  Phone,
+  Mail,
+  MapPin,
+  Calendar,
+  Settings,
+  Fuel,
   Gauge,
   Car,
   Shield,
   CheckCircle,
-  MessageCircle
+  MessageCircle,
+  Users,
+  GaugeCircle,
+  HardDrive,
+  Flag,
+  Palette,
+  Zap,
+  Crown,
+  Clock,
+  RefreshCw
 } from 'lucide-react';
-import { useCars } from '../context/CarsContext';
+import { CarDetails, useCars } from '../context/CarsContext';
 import { useUser } from '../context/UserContext';
+import StartChatButton from '../components/StartChatButton';
+import { getImageUrl } from '../constants/backend';
 
 const CarDetailsPage: React.FC = () => {
-  const { id } = useParams<{ id: string }>();
+  const { slug } = useParams<{ slug: string }>();
   const { getCar } = useCars();
+  const [car, setCar] = useState<CarDetails | null>(null);
   const { isAuthenticated, addToFavorites, removeFromFavorites, isFavorite } = useUser();
   const navigate = useNavigate();
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [showReservationForm, setShowReservationForm] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [reservationData, setReservationData] = useState({
     name: '',
     email: '',
@@ -33,7 +46,32 @@ const CarDetailsPage: React.FC = () => {
     message: ''
   });
 
-  const car = getCar(id || '');
+  useEffect(() => {
+    const fetchCar = async () => {
+      try {
+        setLoading(true);
+        const carData = await getCar(slug || '');
+        setCar(carData || null);
+      } catch (error) {
+        console.error('Error fetching car:', error);
+        setCar(null);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchCar();
+  }, [slug, getCar]);
+
+  if (loading) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold text-gray-900 mb-4">Loading...</h1>
+        </div>
+      </div>
+    );
+  }
 
   if (!car) {
     return (
@@ -55,7 +93,6 @@ const CarDetailsPage: React.FC = () => {
   const handleReservation = (e: React.FormEvent) => {
     e.preventDefault();
     // Handle reservation logic here
-    alert('Reservation request submitted successfully!');
     setShowReservationForm(false);
     setReservationData({ name: '', email: '', phone: '', message: '' });
   };
@@ -65,7 +102,7 @@ const CarDetailsPage: React.FC = () => {
       navigate('/login');
       return;
     }
-    navigate('/chat');
+    navigate('/messages');
   };
 
   const handleFavoriteToggle = () => {
@@ -73,21 +110,29 @@ const CarDetailsPage: React.FC = () => {
       navigate('/login');
       return;
     }
-    
-    if (isFavorite(car.id)) {
-      removeFromFavorites(car.id);
+
+    if (isFavorite(car.slug)) {
+      removeFromFavorites(car.slug);
     } else {
-      addToFavorites(car.id);
+      addToFavorites(car.slug);
     }
   };
 
   const specifications = [
-    { label: 'Year', value: car.year, icon: Calendar },
-    { label: 'Mileage', value: `${car.mileage.toLocaleString()} miles`, icon: Gauge },
-    { label: 'Fuel Type', value: car.fuelType, icon: Fuel },
+    { label: 'Year', value: car.manufacture_year, icon: Calendar },
+    { label: 'Mileage', value: `${car.mileage.toLocaleString()} kilometers`, icon: Gauge },
+    { label: 'Fuel Type', value: car.fuel_type, icon: Fuel },
     { label: 'Transmission', value: car.transmission, icon: Settings },
+    { label: 'Wheel Drive', value: car.wheel_drive, icon: HardDrive },
+    { label: 'Seats', value: car.seats, icon: Users },
+    { label: 'Horsepower', value: car.horsepower, icon: Zap },
+    { label: 'Gears', value: car.gears, icon: GaugeCircle },
+    { label: 'Top Speed', value: `${car.top_speed} kmph`, icon: Flag },
+    { label: 'Color', value: car.color, icon: Palette },
+    { label: 'Previous Owners', value: car.prev_owners_number, icon: Users },
+    { label: 'Condition', value: car.is_new ? 'Brand New' : 'Used', icon: CheckCircle },
     { label: 'Location', value: car.location, icon: MapPin },
-    { label: 'Status', value: car.status.charAt(0).toUpperCase() + car.status.slice(1), icon: CheckCircle }
+    { label: 'Status', value: car.status.charAt(0).toUpperCase() + car.status.slice(1), icon: CheckCircle },
   ];
 
   return (
@@ -108,44 +153,42 @@ const CarDetailsPage: React.FC = () => {
         <div className="space-y-4">
           <div className="relative rounded-lg overflow-hidden">
             <img
-              src={car.images[currentImageIndex]}
-              alt={`${car.make} ${car.model}`}
+              src={getImageUrl(car.images[currentImageIndex].image)}
+              alt={`${car.brand} ${car.model}`}
               className="w-full h-96 object-cover"
             />
-            {car.isPremium && (
+            {car.is_premium_listing && (
               <div className="absolute top-4 left-4">
                 <span className="bg-yellow-500 text-white px-3 py-1 rounded-full text-sm font-semibold">
-                  Premium Listing
+                  Featured
                 </span>
               </div>
             )}
             <div className="absolute top-4 right-4 flex space-x-2">
-              <button 
+              <button
                 onClick={handleFavoriteToggle}
-                className={`bg-white bg-opacity-80 p-2 rounded-full hover:bg-opacity-100 transition-colors ${
-                  isFavorite(car.id) ? 'text-red-600' : 'text-gray-600'
-                }`}
+                className={`bg-white bg-opacity-80 p-2 rounded-full hover:bg-opacity-100 transition-colors ${isFavorite(car.slug) ? 'text-red-600' : 'text-gray-600'
+                  }`}
               >
-                <Heart className={`h-5 w-5 ${isFavorite(car.id) ? 'fill-current' : ''}`} />
+                <Heart className={`h-5 w-5 ${isFavorite(car.slug) ? 'fill-current' : ''}`} />
               </button>
               <button className="bg-white bg-opacity-80 p-2 rounded-full hover:bg-opacity-100 transition-colors">
                 <Share2 className="h-5 w-5 text-gray-600" />
               </button>
             </div>
           </div>
-          
+
           {car.images.length > 1 && (
             <div className="grid grid-cols-4 gap-2">
               {car.images.map((image, index) => (
                 <button
                   key={index}
                   onClick={() => setCurrentImageIndex(index)}
-                  className={`relative rounded-lg overflow-hidden ${
-                    index === currentImageIndex ? 'ring-2 ring-blue-600' : ''
-                  }`}
+                  className={`relative rounded-lg overflow-hidden ${index === currentImageIndex ? 'ring-2 ring-blue-600' : ''
+                    }`}
                 >
                   <img
-                    src={image}
+                    src={getImageUrl(image.image)}
                     alt={`View ${index + 1}`}
                     className="w-full h-20 object-cover"
                   />
@@ -159,7 +202,7 @@ const CarDetailsPage: React.FC = () => {
         <div className="space-y-6">
           <div>
             <h1 className="text-3xl font-bold text-gray-900 mb-2">
-              {car.year} {car.make} {car.model}
+              {car.manufacture_year} {car.brand} {car.model}
             </h1>
             <div className="text-3xl font-bold text-blue-600 mb-4">
               ${car.price.toLocaleString()}
@@ -183,6 +226,56 @@ const CarDetailsPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Condition Notes Section */}
+          {car.condition_notes && (
+            <div className="bg-gray-50 rounded-lg p-6">
+              <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                <Shield className="h-5 w-5 text-green-600 mr-2" />
+                Condition Notes
+              </h3>
+              <p className="text-gray-600 leading-relaxed">{car.condition_notes}</p>
+            </div>
+          )}
+
+          {/* Listing Information Section */}
+          <div className="bg-white border border-gray-200 rounded-lg p-6">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+              <Clock className="h-5 w-5 text-blue-600 mr-2" />
+              Listing Information
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="flex items-center space-x-3">
+                <Calendar className="h-5 w-5 text-blue-600" />
+                <div>
+                  <span className="text-sm text-gray-500">Listed:</span>
+                  <span className="ml-2 font-medium text-gray-900">
+                    {new Date(car.created_at).toLocaleDateString()}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center space-x-3">
+                <RefreshCw className="h-5 w-5 text-blue-600" />
+                <div>
+                  <span className="text-sm text-gray-500">Last Updated:</span>
+                  <span className="ml-2 font-medium text-gray-900">
+                    {new Date(car.updated_at).toLocaleDateString()}
+                  </span>
+                </div>
+              </div>
+              {car.is_premium_listing && car.premium_expires_at && (
+                <div className="flex items-center space-x-3">
+                  <Crown className="h-5 w-5 text-yellow-600" />
+                  <div>
+                    <span className="text-sm text-gray-500">Premium Expires:</span>
+                    <span className="ml-2 font-medium text-gray-900">
+                      {new Date(car.premium_expires_at).toLocaleDateString()}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* Seller Information */}
           <div className="bg-white border border-gray-200 rounded-lg p-6">
             <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
@@ -191,17 +284,17 @@ const CarDetailsPage: React.FC = () => {
             </h3>
             <div className="space-y-3">
               <div>
-                <span className="text-sm text-gray-500">Name:</span>
-                <span className="ml-2 font-medium text-gray-900">{car.sellerName}</span>
+                <span className="text-sm text-gray-500">Email:</span>
+                <span className="ml-2 font-medium text-gray-900">{car.seller}</span>
               </div>
               <div>
                 <span className="text-sm text-gray-500">Phone:</span>
-                <span className="ml-2 font-medium text-gray-900">{car.sellerPhone}</span>
+                <span className="ml-2 font-medium text-gray-900">{car.seller_phone}</span>
               </div>
               <div>
                 <span className="text-sm text-gray-500">Listed:</span>
                 <span className="ml-2 font-medium text-gray-900">
-                  {car.createdAt.toLocaleDateString()}
+                  {new Date(car.created_at).toLocaleDateString()}
                 </span>
               </div>
             </div>
@@ -211,13 +304,13 @@ const CarDetailsPage: React.FC = () => {
           <div className="space-y-3">
             {isAuthenticated ? (
               <>
-                <button
-                  onClick={handleContact}
-                  className="w-full bg-[#FE9F1C] text-white py-3 px-6 rounded-lg hover:bg-[#FE9F1C]/80 transition-all duration-300 font-semibold flex items-center justify-center space-x-2 hover:shadow-lg transform hover:-translate-y-0.5"
-                >
-                  <MessageCircle className="h-5 w-5" />
-                  <span>Contact Seller</span>
-                </button>
+                {/* Another Start Chat Button */}
+                <StartChatButton
+                  carSlug={car.slug}
+                  sellerUsername={car.seller}
+                  variant="secondary"
+                  size="md"
+                />
               </>
             ) : (
               <div className="space-y-3">
@@ -235,17 +328,17 @@ const CarDetailsPage: React.FC = () => {
                 </p>
               </div>
             )}
-            
+
             <div className="grid grid-cols-2 gap-3">
               <a
-                href={`tel:${car.sellerPhone}`}
+                href={`tel:${car.seller_phone}`}
                 className="bg-gray-100 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors font-semibold text-center flex items-center justify-center space-x-2"
               >
                 <Phone className="h-4 w-4" />
                 <span>Call</span>
               </a>
               <a
-                href={`mailto:seller@example.com?subject=Inquiry about ${car.year} ${car.make} ${car.model}`}
+                href={`mailto:seller@example.com?subject=Inquiry about ${car.manufacture_year} ${car.brand} ${car.model}`}
                 className="bg-gray-100 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors font-semibold text-center flex items-center justify-center space-x-2"
               >
                 <Mail className="h-4 w-4" />
@@ -255,80 +348,6 @@ const CarDetailsPage: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Reservation Modal */}
-      {showReservationForm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg max-w-md w-full p-6">
-            <h3 className="text-xl font-bold text-gray-900 mb-4">Reserve This Car</h3>
-            <form onSubmit={handleReservation} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  value={reservationData.name}
-                  onChange={(e) => setReservationData(prev => ({ ...prev, name: e.target.value }))}
-                  required
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  value={reservationData.email}
-                  onChange={(e) => setReservationData(prev => ({ ...prev, email: e.target.value }))}
-                  required
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Phone Number
-                </label>
-                <input
-                  type="tel"
-                  value={reservationData.phone}
-                  onChange={(e) => setReservationData(prev => ({ ...prev, phone: e.target.value }))}
-                  required
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Message (Optional)
-                </label>
-                <textarea
-                  value={reservationData.message}
-                  onChange={(e) => setReservationData(prev => ({ ...prev, message: e.target.value }))}
-                  rows={3}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Any specific questions or requirements..."
-                />
-              </div>
-              <div className="flex space-x-3 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setShowReservationForm(false)}
-                  className="flex-1 bg-gray-100 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-200 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 bg-blue-600 text-white py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors"
-                >
-                  Submit Reservation
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

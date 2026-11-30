@@ -4,6 +4,7 @@ import { Car, Users, Shield, TrendingUp, Star, Clock, Search, ArrowRight, Heart,
 import { useCars } from '../context/CarsContext';
 import { useUser } from '../context/UserContext';
 import SellCarModal from '../components/SellCarModal';
+import { getImageUrl } from '../constants/backend';
 
 const Homepage = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -13,8 +14,20 @@ const Homepage = () => {
   const { cars } = useCars();
   const { user, isAuthenticated, addToFavorites, removeFromFavorites, isFavorite } = useUser();
 
-  // Get premium cars and group them into sets of 3
-  const premiumCars = cars.filter(car => car.isPremium);
+  // Get premium cars sorted by priority and group them into sets of 3
+  const premiumCars = cars
+    .filter(car => car.is_premium_listing)
+    .sort((a, b) => {
+      // Sort by premium priority (higher first)
+      const priorityDiff = (b.premium_priority || 0) - (a.premium_priority || 0);
+      if (priorityDiff !== 0) return priorityDiff;
+      
+      // If same priority, sort by creation date (newer first)
+      const dateA = new Date(a.created_at || 0);
+      const dateB = new Date(b.created_at || 0);
+      return dateB.getTime() - dateA.getTime();
+    });
+
   const featuredCarSets = [];
   for (let i = 0; i < premiumCars.length; i += 3) {
     featuredCarSets.push(premiumCars.slice(i, i + 3));
@@ -83,7 +96,7 @@ const Homepage = () => {
           <div className="text-center space-y-8">
             <h1 className="text-4xl md:text-6xl font-bold leading-tight">
               Find Your Perfect Car
-              <span className="block text-[#2EC4B6]/80">Drive Your Dreams</span>
+              <span className="block text-black opacity-85">Drive Your Dreams</span>
             </h1>
             <p className="text-xl md:text-2xl text-white/90 max-w-3xl mx-auto">
               Browse thousands of quality cars from trusted dealers and private sellers. 
@@ -159,7 +172,7 @@ const Homepage = () => {
             {stats.map((stat, index) => (
               <div key={index} className="text-center">
                 <div className="flex justify-center mb-4">
-                  <stat.icon className="h-12 w-12 text-blue-600" />
+                  <stat.icon className="h-12 w-12 text-[#2EC4B6]" />
                 </div>
                 <div className="text-3xl font-bold text-gray-900 mb-2">{stat.value}</div>
                 <div className="text-gray-600">{stat.label}</div>
@@ -177,7 +190,7 @@ const Homepage = () => {
               Featured Cars
             </h2>
             <p className="text-xl text-gray-600 max-w-2xl mx-auto">
-              Discover our premium selection of verified cars from trusted sellers 
+              Discover our featured selection of verified cars from trusted sellers 
               {featuredCarSets.length > 1 && (
                 <span className="block text-sm text-gray-500 mt-2">
                   Showing set {currentFeaturedIndex + 1} of {featuredCarSets.length} • Auto-updating every 5 seconds
@@ -188,32 +201,39 @@ const Homepage = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 transition-all duration-500">
             {currentFeaturedCars.map((car) => (
-              <div key={car.id} className="bg-white rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow group">
+              <div key={car.slug} className="bg-white rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow group">
                 <div className="relative overflow-hidden">
                   <img
-                    src={car.images[0]}
-                    alt={`${car.make} ${car.model}`}
+                    src={getImageUrl(car.first_image)}
+                    alt={`${car.brand} ${car.model}`}
                     className="w-full h-48 object-cover group-hover:scale-105 transition-transform duration-300"
                   />
-                  <div className="absolute top-4 left-4">
-                    <span className="bg-blue-600 text-white px-3 py-1 rounded-full text-sm font-semibold">
-                      Premium
-                    </span>
+                  <div className="absolute top-4 left-4 flex gap-2">
+                    {car.is_premium_listing && (
+                      <span className="bg-gradient-to-r from-yellow-400 to-orange-500 text-white px-3 py-1 rounded-full text-sm font-semibold flex items-center gap-1">
+                        <Star className="h-3 w-3 fill-current" />
+                        Featured
+                      </span>
+                    )}
+                    {car.is_new && (
+                      <span className="bg-blue-600 text-white px-3 py-1 rounded-full text-sm font-semibold">
+                        New
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="p-6">
                   <h3 className="text-xl font-bold text-gray-900 mb-2">
-                    {car.year} {car.make} {car.model}
+                    {car.manufacture_year} {car.brand} {car.model}
                   </h3>
-                  <p className="text-gray-600 mb-4 line-clamp-2">{car.description}</p>
                   <div className="flex justify-between items-center mb-4">
                     <span className="text-2xl font-bold text-blue-600">
                       ${car.price.toLocaleString()}
                     </span>
-                    <span className="text-gray-500">{car.mileage.toLocaleString()} mi</span>
+                    <span className="text-gray-500">{car.mileage.toLocaleString()} km</span>
                   </div>
                   <Link
-                    to={`/cars/${car.id}`}
+                    to={`/cars/${car.slug}`}
                     className="w-full bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors font-semibold text-center block"
                   >
                     View Details
@@ -222,6 +242,15 @@ const Homepage = () => {
               </div>
             ))}
           </div>
+
+          {/* Show message if no featured cars */}
+          {premiumCars.length === 0 && (
+            <div className="text-center py-12">
+              <Star className="h-16 w-16 text-gray-400 mx-auto mb-4" />
+              <h3 className="text-xl font-semibold text-gray-900 mb-2">No Featured Cars Available</h3>
+              <p className="text-gray-600 mb-4">Check out our regular listings below.</p>
+            </div>
+          )}
 
           {/* Pagination Dots for Featured Cars */}
           {featuredCarSets.length > 1 && (
@@ -259,59 +288,6 @@ const Homepage = () => {
           <p className="text-xl mb-8 max-w-3xl mx-auto">
             Explore our extensive collection organized by vehicle type to find exactly what you're looking for.
           </p>
-          
-          {/* Car Categories */}
-          <div className="space-y-4">
-            {/* First Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-4xl mx-auto">
-              <button
-                onClick={() => handleCategoryClick('Sedans')}
-                className="bg-white text-[#2EC4B6] px-6 py-4 rounded-lg font-semibold hover:bg-[#2EC4B6]/10 transition-colors flex items-center justify-center space-x-2"
-              >
-                <Car className="h-5 w-5" />
-                <span>Sedans</span>
-              </button>
-              <button
-                onClick={() => handleCategoryClick('SUVs')}
-                className="bg-white text-[#2EC4B6] px-6 py-4 rounded-lg font-semibold hover:bg-[#2EC4B6]/10 transition-colors flex items-center justify-center space-x-2"
-              >
-                <Car className="h-5 w-5" />
-                <span>SUVs</span>
-              </button>
-              <button
-                onClick={() => handleCategoryClick('Trucks')}
-                className="bg-white text-[#2EC4B6] px-6 py-4 rounded-lg font-semibold hover:bg-[#2EC4B6]/10 transition-colors flex items-center justify-center space-x-2"
-              >
-                <Car className="h-5 w-5" />
-                <span>Trucks</span>
-              </button>
-            </div>
-            
-            {/* Second Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-4xl mx-auto">
-              <button
-                onClick={() => handleCategoryClick('Electric')}
-                className="bg-white text-[#2EC4B6] px-6 py-4 rounded-lg font-semibold hover:bg-[#2EC4B6]/10 transition-colors flex items-center justify-center space-x-2"
-              >
-                <Car className="h-5 w-5" />
-                <span>Electric</span>
-              </button>
-              <button
-                onClick={() => handleCategoryClick('Luxury')}
-                className="bg-white text-[#2EC4B6] px-6 py-4 rounded-lg font-semibold hover:bg-[#2EC4B6]/10 transition-colors flex items-center justify-center space-x-2"
-              >
-                <Star className="h-5 w-5" />
-                <span>Luxury</span>
-              </button>
-              <button
-                onClick={() => handleCategoryClick('Family Cars')}
-                className="bg-white text-[#2EC4B6] px-6 py-4 rounded-lg font-semibold hover:bg-[#2EC4B6]/10 transition-colors flex items-center justify-center space-x-2"
-              >
-                <Users className="h-5 w-5" />
-                <span>Family Cars</span>
-              </button>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -343,7 +319,7 @@ const Homepage = () => {
         </div>
       </section>
 
-      {/* Sell Car Modal */}
+      {/* Sell Car Modal */}    
       <SellCarModal 
         isOpen={showSellCarModal} 
         onClose={() => setShowSellCarModal(false)} 

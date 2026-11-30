@@ -1,135 +1,218 @@
-import React, { useState } from 'react';
-import { Send, Search, User, Phone, Video, MoreVertical } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Send, Search, User, MoreVertical, AlertCircle } from 'lucide-react';
 import { useUser } from '../context/UserContext';
-
-interface Message {
-  id: string;
-  senderId: string;
-  senderName: string;
-  content: string;
-  timestamp: Date;
-  isRead: boolean;
-}
-
-interface Conversation {
-  id: string;
-  participantId: string;
-  participantName: string;
-  lastMessage: Message;
-  unreadCount: number;
-}
+import { useChat, ChatMessage, Conversation } from '../context/ChatContext';
+import { useLocation } from 'react-router-dom';
+import { getImageUrl } from '../constants/backend';
 
 const ChatPage: React.FC = () => {
   const { user } = useUser();
-  const [selectedConversation, setSelectedConversation] = useState<string | null>('1');
+  const {
+    conversations,
+    isLoading,
+    error,
+    fetchConversations,
+    fetchMessages,
+    createWebSocketConnection,
+    clearError
+  } = useChat();
+  const location = useLocation();
+  
+  const [selectedConversation, setSelectedConversation] = useState<string | null>(null);
   const [messageText, setMessageText] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+  
+  const wsRef = useRef<WebSocket | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Mock conversations data
-  const conversations: Conversation[] = [
-    {
-      id: '1',
-      participantId: '2',
-      participantName: 'John Smith',
-      lastMessage: {
-        id: '1',
-        senderId: '2',
-        senderName: 'John Smith',
-        content: 'Hi, I\'m interested in your Toyota Camry. Is it still available?',
-        timestamp: new Date('2024-02-01T10:30:00'),
-        isRead: false
-      },
-      unreadCount: 2
-    },
-    {
-      id: '2',
-      participantId: '3',
-      participantName: 'Sarah Johnson',
-      lastMessage: {
-        id: '2',
-        senderId: user?.id || '1',
-        senderName: user?.name || 'You',
-        content: 'Thanks for your interest! Yes, the Honda Civic is still available.',
-        timestamp: new Date('2024-01-31T14:20:00'),
-        isRead: true
-      },
-      unreadCount: 0
-    },
-    {
-      id: '3',
-      participantId: '4',
-      participantName: 'Mike Wilson',
-      lastMessage: {
-        id: '3',
-        senderId: '4',
-        senderName: 'Mike Wilson',
-        content: 'Can we schedule a test drive for this weekend?',
-        timestamp: new Date('2024-01-30T16:45:00'),
-        isRead: true
-      },
-      unreadCount: 0
-    }
-  ];
-
-  // Mock messages for selected conversation
-  const messages: Message[] = [
-    {
-      id: '1',
-      senderId: '2',
-      senderName: 'John Smith',
-      content: 'Hi, I\'m interested in your Toyota Camry. Is it still available?',
-      timestamp: new Date('2024-02-01T10:30:00'),
-      isRead: true
-    },
-    {
-      id: '2',
-      senderId: user?.id || '1',
-      senderName: user?.name || 'You',
-      content: 'Hi John! Yes, the Camry is still available. Would you like to know more details about it?',
-      timestamp: new Date('2024-02-01T10:35:00'),
-      isRead: true
-    },
-    {
-      id: '3',
-      senderId: '2',
-      senderName: 'John Smith',
-      content: 'Great! Can you tell me about its maintenance history and any recent repairs?',
-      timestamp: new Date('2024-02-01T10:40:00'),
-      isRead: true
-    },
-    {
-      id: '4',
-      senderId: user?.id || '1',
-      senderName: user?.name || 'You',
-      content: 'The car has been well maintained with regular oil changes every 5,000 miles. I have all the service records. No major repairs needed - just routine maintenance.',
-      timestamp: new Date('2024-02-01T10:45:00'),
-      isRead: true
-    },
-    {
-      id: '5',
-      senderId: '2',
-      senderName: 'John Smith',
-      content: 'That sounds good. Would it be possible to schedule a test drive?',
-      timestamp: new Date('2024-02-01T11:00:00'),
-      isRead: false
-    }
-  ];
-
-  const selectedConversationData = conversations.find(c => c.id === selectedConversation);
-  const conversationMessages = selectedConversation ? messages : [];
-
-  const handleSendMessage = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (messageText.trim()) {
-      // Handle sending message
-      console.log('Sending message:', messageText);
-      setMessageText('');
+  // Always scroll to bottom of the chat box only
+  const scrollToBottom = (force = false) => {
+    const container = document.getElementById('messages-container');
+    if (container) {
+      if (force) {
+        container.scrollTop = container.scrollHeight;
+      } else {
+        container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+      }
     }
   };
 
-  const filteredConversations = conversations.filter(conversation =>
-    conversation.participantName.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  // Scroll when messages change, but NOT when the last message is from the current user
+  useEffect(() => {
+    if (messages.length > 0) {
+      const lastMessage = messages[messages.length - 1];
+      // Only scroll if the last message is NOT from the current user
+      if (lastMessage.sender !== user?.username) {
+        const timer = setTimeout(() => {
+          scrollToBottom();
+        }, 50);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [messages, user?.username]);
+
+  // Load messages for a conversation
+  const loadMessages = async (conversationId: string) => {
+    try {
+      setIsLoadingMessages(true);
+      const messagesData = await fetchMessages(conversationId);
+      setMessages(messagesData);
+      
+      // Force immediate scroll after loading messages
+      setTimeout(() => {
+        scrollToBottom(true);
+      }, 100);
+    } catch (error: any) {
+      console.error('Error loading messages:', error);
+    } finally {
+      setIsLoadingMessages(false);
+    }
+  };
+
+  // Connect to WebSocket
+  const connectWebSocket = (conversationId: string) => {
+    // Close existing connection
+    if (wsRef.current) {
+      wsRef.current.close();
+    }
+
+    // Get access token for WebSocket authentication
+    const token = localStorage.getItem('access_token');
+    if (!token) {
+      console.error('No access token found');
+      return;
+    }
+
+    try {
+      const ws = createWebSocketConnection(conversationId, token);
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        
+        // Handle regular messages only
+        const newMessage: ChatMessage = {
+          id: data.id || Date.now().toString(),
+          sender: data.sender,
+          message: data.message,
+          timestamp: data.timestamp,
+        };
+        
+        setMessages(prev => [...prev, newMessage]);
+      };
+
+      wsRef.current = ws;
+    } catch (error) {
+      console.error('Failed to create WebSocket connection:', error);
+    }
+  };
+
+  // Handle conversation selection
+  const handleConversationSelect = (conversationId: string) => {
+    setSelectedConversation(conversationId);
+    setMessages([]); // Clear previous messages
+    loadMessages(conversationId);
+    connectWebSocket(conversationId);
+    clearError();
+  };
+
+  // Send message
+  const handleSendMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    // If WebSocket is not connected, try to reconnect
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      if (selectedConversation) {
+        connectWebSocket(selectedConversation);
+      }
+      return;
+    }
+    
+    if (messageText.trim()) {
+      const messageData = {
+        message: messageText.trim()
+      };
+      
+      wsRef.current.send(JSON.stringify(messageData));
+      setMessageText('');
+      
+      // Do NOT scroll to bottom immediately when sending (let new message arrival handle it)
+      // setTimeout(() => scrollToBottom(), 10);
+    }
+  };
+
+  // Load conversations and handle initial selection
+  useEffect(() => {
+    if (user) {
+      fetchConversations();
+    }
+  }, [user, fetchConversations]);
+
+  // Handle initial conversation selection from navigation state
+  useEffect(() => {
+    const state = location.state as { selectedConversationId?: string } | null;
+    if (state?.selectedConversationId && conversations.length > 0) {
+      handleConversationSelect(state.selectedConversationId);
+    }
+  }, [conversations, location.state]);
+
+  // Cleanup WebSocket on unmount
+  useEffect(() => {
+    return () => {
+      if (wsRef.current) {
+        wsRef.current.close();
+      }
+    };
+  }, []);
+
+  const selectedConversationData = conversations.find(c => c.conversation_id === selectedConversation);
+  const filteredConversations = conversations.filter(conversation => {
+    const searchInName = user?.username === conversation.buyer ? conversation.seller : conversation.buyer;
+    const searchInCar = `${conversation.car.brand} ${conversation.car.model}`;
+    return (
+      searchInName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      searchInCar.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+  });
+
+  // Helper function to get participant name
+  const getParticipantName = (conversation: Conversation) => {
+    return user?.username === conversation.buyer ? conversation.seller : conversation.buyer;
+  };
+
+  // Helper function to get participant profile picture
+  const getParticipantProfilePicture = (conversation: Conversation) => {
+    if (user?.username === conversation.buyer) {
+      // Current user is buyer, show seller's profile picture
+      return conversation.seller_profile?.profilePicture || null;
+    } else {
+      // Current user is seller, show buyer's profile picture
+      return conversation.buyer_profile?.profilePicture || null;
+    }
+  };
+
+  // Helper function to format timestamp
+  const formatTimestamp = (timestamp: string) => {
+    const date = new Date(timestamp);
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  // Helper function to format date
+  const formatDate = (timestamp: string) => {
+    const date = new Date(timestamp);
+    return date.toLocaleDateString();
+  };
+
+  if (!user) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="bg-white rounded-lg shadow-lg p-8 text-center">
+          <p className="text-gray-600">Please log in to access your messages.</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -152,48 +235,77 @@ const ChatPage: React.FC = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto">
-              {filteredConversations.length === 0 ? (
+              {isLoading ? (
+                <div className="p-4 text-center text-gray-500">
+                  <p>Loading conversations...</p>
+                </div>
+              ) : error ? (
+                <div className="p-4 text-center">
+                  <div className="flex items-center justify-center text-red-500 mb-2">
+                    <AlertCircle className="h-5 w-5 mr-2" />
+                    <span className="text-sm">{error}</span>
+                  </div>
+                  <button
+                    onClick={() => {
+                      clearError();
+                      fetchConversations();
+                    }}
+                    className="text-sm text-blue-500 hover:text-blue-700"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : filteredConversations.length === 0 ? (
                 <div className="p-4 text-center text-gray-500">
                   <p>No conversations found</p>
+                  {searchTerm && (
+                    <p className="text-xs mt-1">Try adjusting your search terms</p>
+                  )}
                 </div>
               ) : (
-                filteredConversations.map((conversation) => (
-                  <button
-                    key={conversation.id}
-                    onClick={() => setSelectedConversation(conversation.id)}
-                    className={`w-full p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors text-left ${
-                      selectedConversation === conversation.id ? 'bg-[#2EC4B6]/10 border-[#2EC4B6]/20' : ''
-                    }`}
-                  >
-                    <div className="flex items-center space-x-3">
-                      <div className="flex-shrink-0">
-                        <div className="h-12 w-12 rounded-full bg-[#2EC4B6] flex items-center justify-center text-white font-semibold">
-                          {conversation.participantName.charAt(0)}
-                        </div>
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <p className="text-sm font-medium text-gray-900 truncate">
-                            {conversation.participantName}
-                          </p>
-                          <p className="text-xs text-gray-500">
-                            {conversation.lastMessage.timestamp.toLocaleDateString()}
-                          </p>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <p className="text-sm text-gray-600 truncate">
-                            {conversation.lastMessage.content}
-                          </p>
-                          {conversation.unreadCount > 0 && (
-                            <span className="bg-[#FE9F1C] text-white text-xs rounded-full h-5 w-5 flex items-center justify-center">
-                              {conversation.unreadCount}
-                            </span>
+                filteredConversations.map((conversation) => {
+                  const participantProfilePic = getParticipantProfilePicture(conversation);
+                  const participantName = getParticipantName(conversation);
+                  
+                  return (
+                    <button
+                      key={conversation.conversation_id}
+                      onClick={() => handleConversationSelect(conversation.conversation_id)}
+                      className={`w-full p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors text-left ${
+                        selectedConversation === conversation.conversation_id ? 'bg-[#2EC4B6]/10 border-[#2EC4B6]/20' : ''
+                      }`}
+                    >
+                      <div className="flex items-center space-x-3">
+                        <div className="flex-shrink-0">
+                          {participantProfilePic ? (
+                            <img
+                              src={getImageUrl(participantProfilePic)}
+                              alt={participantName}
+                              className="h-12 w-12 rounded-full object-cover"
+                            />
+                          ) : (
+                            <div className="h-12 w-12 rounded-full bg-[#2EC4B6] flex items-center justify-center text-white font-semibold">
+                              {participantName.charAt(0).toUpperCase()}
+                            </div>
                           )}
                         </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between">
+                            <p className="text-sm font-medium text-gray-900 truncate">
+                              {participantName}
+                            </p>
+                            <p className="text-xs text-gray-500">
+                              {formatDate(conversation.created_at)}
+                            </p>
+                          </div>
+                          <p className="text-sm text-gray-600 truncate">
+                            {conversation.car.brand} {conversation.car.model}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                ))
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
@@ -206,23 +318,32 @@ const ChatPage: React.FC = () => {
                 <div className="p-4 border-b border-gray-200 bg-gray-50">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-3">
-                      <div className="h-10 w-10 rounded-full bg-[#2EC4B6] flex items-center justify-center text-white font-semibold">
-                        {selectedConversationData.participantName.charAt(0)}
-                      </div>
+                      {(() => {
+                        const participantProfilePic = getParticipantProfilePicture(selectedConversationData);
+                        const participantName = getParticipantName(selectedConversationData);
+                        
+                        return participantProfilePic ? (
+                          <img
+                            src={getImageUrl(participantProfilePic)}
+                            alt={participantName}
+                            className="h-10 w-10 rounded-full object-cover"
+                          />
+                        ) : (
+                          <div className="h-10 w-10 rounded-full bg-[#2EC4B6] flex items-center justify-center text-white font-semibold">
+                            {participantName.charAt(0).toUpperCase()}
+                          </div>
+                        );
+                      })()}
                       <div>
                         <h3 className="text-lg font-medium text-gray-900">
-                          {selectedConversationData.participantName}
+                          {getParticipantName(selectedConversationData)}
                         </h3>
-                        <p className="text-sm text-gray-500">Online</p>
+                        <p className="text-sm text-gray-500">
+                          {selectedConversationData.car.brand} {selectedConversationData.car.model}
+                        </p>
                       </div>
                     </div>
                     <div className="flex items-center space-x-2">
-                      <button className="p-2 text-gray-500 hover:text-gray-700 transition-colors">
-                        <Phone className="h-5 w-5" />
-                      </button>
-                      <button className="p-2 text-gray-500 hover:text-gray-700 transition-colors">
-                        <Video className="h-5 w-5" />
-                      </button>
                       <button className="p-2 text-gray-500 hover:text-gray-700 transition-colors">
                         <MoreVertical className="h-5 w-5" />
                       </button>
@@ -231,35 +352,51 @@ const ChatPage: React.FC = () => {
                 </div>
 
                 {/* Messages */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                  {conversationMessages.map((message) => (
-                    <div
-                      key={message.id}
-                      className={`flex ${
-                        message.senderId === user?.id ? 'justify-end' : 'justify-start'
-                      }`}
-                    >
-                      <div
-                        className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${
-                          message.senderId === user?.id
-                            ? 'bg-[#2EC4B6] text-white'
-                            : 'bg-gray-200 text-gray-900'
-                        }`}
-                      >
-                        <p className="text-sm">{message.content}</p>
-                        <p
-                          className={`text-xs mt-1 ${
-                            message.senderId === user?.id ? 'text-white/70' : 'text-gray-500'
-                          }`}
-                        >
-                          {message.timestamp.toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })}
-                        </p>
+                <div className="flex-1 overflow-y-auto p-4 space-y-4" id="messages-container">
+                  {isLoadingMessages ? (
+                    <div className="flex justify-center items-center h-32">
+                      <div className="text-gray-500">Loading messages...</div>
+                    </div>
+                  ) : messages.length === 0 ? (
+                    <div className="flex justify-center items-center h-32">
+                      <div className="text-gray-500 text-center">
+                        <p>No messages yet</p>
+                        <p className="text-sm mt-1">Start the conversation!</p>
                       </div>
                     </div>
-                  ))}
+                  ) : (
+                    messages.map((message, index) => {
+                      // Fix: Properly determine if message is from current user
+                      const isCurrentUser = message.sender === user?.username;
+                      
+                      return (
+                        <div
+                          key={`${message.id}-${index}`}
+                          className={`flex ${isCurrentUser ? 'justify-end' : 'justify-start'}`}
+                        >
+                          <div
+                            className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${
+                              isCurrentUser
+                                ? 'bg-[#2EC4B6] text-white'
+                                : 'bg-gray-200 text-gray-900'
+                            }`}
+                          >
+                            <p className="text-sm">{message.message}</p>
+                            <p
+                              className={`text-xs mt-1 ${
+                                isCurrentUser ? 'text-white/70' : 'text-gray-500'
+                              }`}
+                            >
+                              {formatTimestamp(message.timestamp)}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                  
+                  {/* Scroll anchor - always at the bottom */}
+                  <div ref={messagesEndRef} style={{ height: '1px' }} />
                 </div>
 
                 {/* Message Input */}
@@ -269,12 +406,13 @@ const ChatPage: React.FC = () => {
                       type="text"
                       value={messageText}
                       onChange={(e) => setMessageText(e.target.value)}
-                      placeholder="Type your message..."
-                      className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      placeholder={wsRef.current?.readyState === WebSocket.OPEN ? "Type your message..." : "Connecting..."}
+                      disabled={!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN}
+                      className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
                     />
                     <button
                       type="submit"
-                      disabled={!messageText.trim()}
+                      disabled={!messageText.trim() || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN}
                       className="bg-[#2EC4B6] text-white p-2 rounded-lg hover:bg-[#2EC4B6]/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Send className="h-5 w-5" />

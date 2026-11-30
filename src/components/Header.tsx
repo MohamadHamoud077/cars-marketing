@@ -21,7 +21,7 @@ const Header: React.FC = () => {
           {/* Logo */}
           <Link to="/" className="flex items-center space-x-2 group">
             <Car className="h-8 w-8 text-blue-600 group-hover:text-blue-700 transition-colors" />
-            <span className="text-xl font-bold text-gray-900">CarsMarket</span>
+            <span className="text-xl font-bold text-gray-900">CarMarket</span>
           </Link>
 
           {/* Desktop Navigation */}
@@ -47,7 +47,7 @@ const Header: React.FC = () => {
                   Sell Car
                 </Link>
                 <Link 
-                  to="/chat" 
+                  to="/messages" 
                   className="text-gray-700 hover:text-blue-600 transition-colors font-medium"
                 >
                   Messages
@@ -98,7 +98,7 @@ const Header: React.FC = () => {
             ) : (
               <div className="flex items-center space-x-4">
                 <Link 
-                  to="/login" 
+                  to="/login"
                   className="text-gray-700 hover:text-blue-600 transition-colors font-medium"
                 >
                   Login
@@ -150,7 +150,7 @@ const Header: React.FC = () => {
                     Sell Car
                   </Link>
                   <Link 
-                    to="/chat" 
+                    to="/messages" 
                     className="text-gray-700 hover:text-[#2EC4B6] transition-colors font-medium"
                     onClick={() => setIsMenuOpen(false)}
                   >

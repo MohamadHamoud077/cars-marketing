@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { 
   Car, 
@@ -16,38 +16,131 @@ import {
   Phone
 } from 'lucide-react';
 import { useUser } from '../context/UserContext';
-import { useCars } from '../context/CarsContext';
+import { CarListing, useCars } from '../context/CarsContext';
+import { getImageUrl } from '../constants/backend';
+import ConfirmationModal from '../components/ConfirmationModal';
 
 const UserDashboard: React.FC = () => {
   const { user, removeFromFavorites } = useUser();
-  const { cars, deleteCar } = useCars();
+  const { deleteCar, fetchUserCars, fetchFavouriteCars } = useCars();
   const [searchParams] = useSearchParams();
+  const [favouriteCars, setFavouriteCars] = useState<CarListing[]>([]);
+  const [userCars, setUserCars] = useState<CarListing[]>([]);
+  const [isLoadingFavorites, setIsLoadingFavorites] = useState(false);
+  const [isLoadingUserCars, setIsLoadingUserCars] = useState(false);
   const [activeTab, setActiveTab] = useState<'listings' | 'favorites' | 'profile'>(
     (searchParams.get('tab') as 'listings' | 'favorites' | 'profile') || 'listings'
   );
+  
+  // Confirmation modal state
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [carToDelete, setCarToDelete] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  // Filter cars by current user (mock logic)
-  const userCars = cars.filter(car => car.sellerId === user?.id);
-  const favoriteCars = cars.filter(car => user?.favorites?.includes(car.id) || false);
+  // Remove from favorites
+  const handleRemoveFromFavorites = async (carSlug: string) => {
+    try {
+      const success = await removeFromFavorites(carSlug);
+      if (success !== false) {
+        setFavouriteCars(prev => prev.filter(car => car.slug !== carSlug));
+      }
+    } catch (error) {
+      console.error('Error removing from favorites:', error);
+    }
+  };
 
-  const handleDeleteCar = (carId: string) => {
-    if (window.confirm('Are you sure you want to delete this car listing?')) {
-      deleteCar(carId);
+  // Load data when component mounts or when active tab changes
+  useEffect(() => {
+    let isMounted = true;
+    
+    // Only proceed if user exists
+    if (!user?.id) return;
+
+    if (activeTab === 'listings') {
+      setIsLoadingUserCars(true);
+      fetchUserCars()
+        .then(data => { 
+          if (isMounted) {
+            setUserCars(data);
+            setIsLoadingUserCars(false);
+          }
+        })
+        .catch(err => {
+          console.error('Error fetching user cars:', err);
+          if (isMounted) setIsLoadingUserCars(false);
+        });
+    } else if (activeTab === 'favorites') {
+      setIsLoadingFavorites(true);
+      fetchFavouriteCars()
+        .then(data => { 
+          if (isMounted) {
+            setFavouriteCars(data);
+            setIsLoadingFavorites(false);
+          }
+        })
+        .catch(err => {
+          console.error('Error fetching favorite cars:', err);
+          if (isMounted) setIsLoadingFavorites(false);
+        });
+    }
+
+    return () => { 
+      isMounted = false; 
+    };
+  }, [activeTab, user?.id]);
+
+  // Open delete confirmation modal
+  const handleDeleteClick = (carSlug: string) => {
+    setCarToDelete(carSlug);
+    setShowDeleteModal(true);
+  };
+
+  // Close delete confirmation modal
+  const handleCloseDeleteModal = () => {
+    setShowDeleteModal(false);
+    setCarToDelete(null);
+    setIsDeleting(false);
+  };
+
+  // Confirm delete action
+  const handleConfirmDelete = async () => {
+    if (!carToDelete) return;
+
+    setIsDeleting(true);
+    try {
+      await deleteCar(carToDelete);
+      setUserCars(prev => prev.filter(car => car.slug !== carToDelete));
+      handleCloseDeleteModal();
+    } catch (error) {
+      console.error('Error deleting car:', error);
+      setIsDeleting(false);
     }
   };
 
   const tabs = [
     { id: 'listings', label: 'My Listings', icon: Car, count: userCars.length },
-    { id: 'favorites', label: 'Favorites', icon: Heart, count: favoriteCars.length },
+    { id: 'favorites', label: 'Favorites', icon: Heart, count: favouriteCars.length },
     { id: 'profile', label: 'Profile', icon: User, count: null }
   ];
+
+  // Don't render anything if user is not loaded
+  if (!user) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="text-center py-12">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
+          <p className="text-gray-600 mt-4">Loading dashboard...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-8">
         <div>
           <h1 className="text-3xl font-bold text-gray-900 mb-2">Dashboard</h1>
-          <p className="text-gray-600">Welcome back, {user?.name}!</p>
+          <p className="text-gray-600">Welcome back, {user?.firstName}!</p>
         </div>
         <Link
           to="/add-car"
@@ -72,17 +165,8 @@ const UserDashboard: React.FC = () => {
         <div className="bg-white rounded-lg shadow-lg p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-gray-600">Total Views</p>
-              <p className="text-3xl font-bold text-gray-900">2,431</p>
-            </div>
-            <Eye className="h-12 w-12 text-green-600" />
-          </div>
-        </div>
-        <div className="bg-white rounded-lg shadow-lg p-6">
-          <div className="flex items-center justify-between">
-            <div>
               <p className="text-sm font-medium text-gray-600">Favorites</p>
-              <p className="text-3xl font-bold text-gray-900">{favoriteCars.length}</p>
+              <p className="text-3xl font-bold text-gray-900">{favouriteCars.length}</p>
             </div>
             <Heart className="h-12 w-12 text-red-600" />
           </div>
@@ -119,7 +203,12 @@ const UserDashboard: React.FC = () => {
           {/* My Listings Tab */}
           {activeTab === 'listings' && (
             <div>
-              {userCars.length === 0 ? (
+              {isLoadingUserCars ? (
+                <div className="text-center py-12">
+                  <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
+                  <p className="text-gray-600 mt-4">Loading your cars...</p>
+                </div>
+              ) : userCars.length === 0 ? (
                 <div className="text-center py-12">
                   <Car className="h-16 w-16 text-gray-400 mx-auto mb-4" />
                   <h3 className="text-xl font-semibold text-gray-900 mb-2">No cars listed yet</h3>
@@ -134,42 +223,44 @@ const UserDashboard: React.FC = () => {
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   {userCars.map((car) => (
-                    <div key={car.id} className="bg-gray-50 rounded-lg overflow-hidden">
+                    <div key={car.slug} className="bg-gray-50 rounded-lg overflow-hidden">
                       <img
-                        src={car.images[0]}
-                        alt={`${car.make} ${car.model}`}
-                        className="w-full h-48 object-cover"
+                      src={getImageUrl(car.first_image)}
+                      alt={`${car.brand} ${car.model}`}
+                      className="w-full h-48 object-cover"
+                      onError={(e) => {
+                      (e.target as HTMLImageElement).src = getImageUrl(null);
+                      }}
                       />
                       <div className="p-4">
                         <h3 className="text-lg font-bold text-gray-900 mb-2">
-                          {car.year} {car.make} {car.model}
+                          {car.manufacture_year} {car.brand} {car.model}
                         </h3>
                         <p className="text-2xl font-bold text-blue-600 mb-3">
-                          ${car.price.toLocaleString()}
+                          ${typeof car.price === 'string' ? parseFloat(car.price).toLocaleString() : car.price.toLocaleString()}
                         </p>
                         <div className="flex items-center justify-between text-sm text-gray-500 mb-4">
-                          <span>{car.mileage.toLocaleString()} mi</span>
-                          <span className={`px-2 py-1 rounded-full text-xs font-semibold ${
-                            car.status === 'active' ? 'bg-green-100 text-green-800' :
-                            car.status === 'reserved' ? 'bg-yellow-100 text-yellow-800' :
-                            'bg-gray-100 text-gray-800'
-                          }`}>
-                            {car.status}
-                          </span>
+                          <span>{car.mileage.toLocaleString()} km</span>
+                          <span>{car.location}</span>
                         </div>
                         <div className="flex space-x-2">
                           <Link
-                            to={`/cars/${car.id}`}
+                            to={`/cars/${car.slug}`}
                             className="flex-1 bg-blue-600 text-white py-2 px-3 rounded-lg hover:bg-blue-700 transition-colors text-center text-sm font-semibold"
                           >
-                            View
+                            View Details
                           </Link>
-                          <button className="flex-1 bg-gray-200 text-gray-700 py-2 px-3 rounded-lg hover:bg-gray-300 transition-colors text-sm font-semibold">
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => handleDeleteCar(car.id)}
-                            className="bg-red-600 text-white py-2 px-3 rounded-lg hover:bg-red-700 transition-colors"
+                          <Link
+                          to={`/edit-car/${car.slug}`}
+                          className="bg-gray-100 text-gray-600 py-2 px-3 rounded-lg hover:bg-gray-200 transition-colors"
+                          title="Edit listing"
+                          >
+                          <Edit3 className="h-4 w-4" />
+                          </Link>
+                          <button 
+                            onClick={() => handleDeleteClick(car.slug)}
+                            className="bg-red-100 text-red-600 py-2 px-3 rounded-lg hover:bg-red-200 transition-colors"
+                            title="Delete listing"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -185,11 +276,16 @@ const UserDashboard: React.FC = () => {
           {/* Favorites Tab */}
           {activeTab === 'favorites' && (
             <div>
-              {favoriteCars.length === 0 ? (
+              {isLoadingFavorites ? (
+                <div className="text-center py-12">
+                  <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
+                  <p className="text-gray-600 mt-4">Loading your favorites...</p>
+                </div>
+              ) : favouriteCars.length === 0 ? (
                 <div className="text-center py-12">
                   <Heart className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-                  <h3 className="text-xl font-semibold text-gray-900 mb-2">No favorite cars yet</h3>
-                  <p className="text-gray-600 mb-6">Browse cars and save your favorites for later</p>
+                  <h3 className="text-xl font-semibold text-gray-900 mb-2">No favorites yet</h3>
+                  <p className="text-gray-600 mb-6">Start browsing cars and add them to your favorites</p>
                   <Link
                     to="/cars"
                     className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors font-semibold"
@@ -199,33 +295,40 @@ const UserDashboard: React.FC = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {favoriteCars.map((car) => (
-                    <div key={car.id} className="bg-gray-50 rounded-lg overflow-hidden">
+                  {favouriteCars.map((car) => (
+                    <div key={car.slug} className="bg-gray-50 rounded-lg overflow-hidden">
                       <img
-                        src={car.images[0]}
-                        alt={`${car.make} ${car.model}`}
+                        src={getImageUrl(car.first_image)}
+                        alt={`${car.brand} ${car.model}`}
                         className="w-full h-48 object-cover"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = '/static/media/car-placeholder.png';
+                        }}
                       />
                       <div className="p-4">
                         <h3 className="text-lg font-bold text-gray-900 mb-2">
-                          {car.year} {car.make} {car.model}
+                          {car.manufacture_year} {car.brand} {car.model}
                         </h3>
                         <p className="text-2xl font-bold text-blue-600 mb-3">
-                          ${car.price.toLocaleString()}
+                          ${typeof car.price === 'string' ? parseFloat(car.price).toLocaleString() : car.price.toLocaleString()}
                         </p>
                         <div className="flex items-center justify-between text-sm text-gray-500 mb-4">
-                          <span>{car.mileage.toLocaleString()} mi</span>
+                          <span>{car.mileage.toLocaleString()} km</span>
                           <span>{car.location}</span>
                         </div>
                         <div className="flex space-x-2">
                           <Link
-                            to={`/cars/${car.id}`}
+                            to={`/cars/${car.slug}`}
                             className="flex-1 bg-blue-600 text-white py-2 px-3 rounded-lg hover:bg-blue-700 transition-colors text-center text-sm font-semibold"
                           >
                             View Details
                           </Link>
-                          <button className="bg-red-100 text-red-600 py-2 px-3 rounded-lg hover:bg-red-200 transition-colors">
-                            <Heart className="h-4 w-4" />
+                          <button 
+                            onClick={() => handleRemoveFromFavorites(car.slug)}
+                            className="bg-red-100 text-red-600 py-2 px-3 rounded-lg hover:bg-red-200 transition-colors"
+                            title="Remove from favorites"
+                          >
+                            <Heart className="h-4 w-4 fill-current" />
                           </button>
                         </div>
                       </div>
@@ -248,7 +351,7 @@ const UserDashboard: React.FC = () => {
                     </label>
                     <div className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg">
                       <User className="h-5 w-5 text-gray-400" />
-                      <span className="text-gray-900">{user?.name}</span>
+                      <span className="text-gray-900">{user?.firstName} {user?.lastName}</span>
                     </div>
                   </div>
                   <div>
@@ -260,49 +363,25 @@ const UserDashboard: React.FC = () => {
                       <span className="text-gray-900">{user?.email}</span>
                     </div>
                   </div>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Account Type
-                  </label>
-                  <div className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg">
-                    <Star className="h-5 w-5 text-gray-400" />
-                    <span className="text-gray-900 capitalize">
-                      {user?.isPremium ? 'Premium' : 'Standard'} Account
-                    </span>
-                    {!user?.isPremium && (
-                      <Link
-                        to="/payment"
-                        className="ml-auto bg-blue-600 text-white px-4 py-1 rounded-lg text-sm hover:bg-blue-700 transition-colors"
-                      >
-                        Upgrade
-                      </Link>
-                    )}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Username
+                    </label>
+                    <div className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg">
+                      <User className="h-5 w-5 text-gray-400" />
+                      <span className="text-gray-900">{user?.username}</span>
+                    </div>
                   </div>
-                </div>
-
-                <div className="pt-6 border-t border-gray-200">
-                  <h4 className="text-lg font-semibold text-gray-900 mb-4">Account Settings</h4>
-                  <div className="space-y-3">
-                    <button className="w-full text-left p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
-                      <div className="flex items-center justify-between">
-                        <span className="text-gray-900">Change Password</span>
-                        <Settings className="h-5 w-5 text-gray-400" />
-                      </div>
-                    </button>
-                    <button className="w-full text-left p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
-                      <div className="flex items-center justify-between">
-                        <span className="text-gray-900">Notification Preferences</span>
-                        <Settings className="h-5 w-5 text-gray-400" />
-                      </div>
-                    </button>
-                    <button className="w-full text-left p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
-                      <div className="flex items-center justify-between">
-                        <span className="text-gray-900">Privacy Settings</span>
-                        <Settings className="h-5 w-5 text-gray-400" />
-                      </div>
-                    </button>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Account Type
+                    </label>
+                    <div className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg">
+                      <Settings className="h-5 w-5 text-gray-400" />
+                      <span className="text-gray-900">
+                        {user?.is_seller ? (user?.is_seller_verified ? 'Verified Seller' : 'Seller') : 'Buyer'}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -310,6 +389,19 @@ const UserDashboard: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      <ConfirmationModal
+        isOpen={showDeleteModal}
+        onClose={handleCloseDeleteModal}
+        onConfirm={handleConfirmDelete}
+        title="Delete Car Listing"
+        message="Are you sure you want to delete this car listing? This action cannot be undone and will permanently remove the listing from the platform."
+        confirmText="Delete Listing"
+        cancelText="Cancel"
+        type="danger"
+        isLoading={isDeleting}
+      />
     </div>
   );
 };

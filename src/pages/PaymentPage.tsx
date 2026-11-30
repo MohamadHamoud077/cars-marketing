@@ -36,13 +36,13 @@ const PaymentPage: React.FC = () => {
     },
     listing: {
       name: 'Premium Listing',
-      price: 29.99,
+      price: 19.99,
       period: 'listing',
       features: [
         'Featured on homepage',
         'Highlighted in search results',
         'Premium listing badge',
-        '30-day listing duration',
+        '90-day listing duration',
         'Enhanced visibility',
         'Priority placement'
       ]
@@ -61,8 +61,7 @@ const PaymentPage: React.FC = () => {
     // Simulate payment processing
     setTimeout(() => {
       setIsProcessing(false);
-      alert('Payment successful! Your account has been upgraded.');
-      navigate('/dashboard');
+            navigate('/dashboard');
     }, 2000);
   };
 

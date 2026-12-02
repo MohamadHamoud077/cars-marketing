@@ -37,6 +37,7 @@ interface UserContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  getAccessToken: () => string | null;
   login: (email: string, password: string) => Promise<{ success: boolean; message: string }>;
   logout: () => void;
   register: (firstName: string, lastName: string, username: string, email: string, phoneNumber: string, profileImage: File | null, password: string) => Promise<{ success: boolean; message: string }>;
@@ -479,6 +480,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       user,
       isAuthenticated: !!user,
       isLoading,
+      getAccessToken: tokenManager.getAccessToken,
       login,
       logout,
       register,

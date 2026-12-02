@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Car, User, Menu, X, Search, LogOut, Heart } from 'lucide-react';
-import { useUser } from '../context/UserContext';
+import React, { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Car, User, Menu, X, LogOut, Heart } from "lucide-react";
+import { useUser } from "../context/UserContext";
 
 const Header: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -10,7 +10,7 @@ const Header: React.FC = () => {
 
   const handleLogout = () => {
     logout();
-    navigate('/');
+    navigate("/");
     setIsMenuOpen(false);
   };
 
@@ -26,28 +26,28 @@ const Header: React.FC = () => {
 
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center space-x-8">
-            <Link 
-              to="/" 
+            <Link
+              to="/"
               className="text-gray-700 hover:text-blue-600 transition-colors font-medium"
             >
               Home
             </Link>
-            <Link 
-              to="/cars" 
+            <Link
+              to="/cars"
               className="text-gray-700 hover:text-blue-600 transition-colors font-medium"
             >
               Browse Cars
             </Link>
             {isAuthenticated && (
               <>
-                <Link 
-                  to="/add-car" 
+                <Link
+                  to="/add-car"
                   className="text-gray-700 hover:text-blue-600 transition-colors font-medium"
                 >
                   Sell Car
                 </Link>
-                <Link 
-                  to="/messages" 
+                <Link
+                  to="/messages"
                   className="text-gray-700 hover:text-blue-600 transition-colors font-medium"
                 >
                   Messages
@@ -60,8 +60,8 @@ const Header: React.FC = () => {
           <div className="hidden md:flex items-center space-x-4">
             {isAuthenticated ? (
               <div className="flex items-center space-x-4">
-                <Link 
-                  to="/dashboard?tab=favorites" 
+                <Link
+                  to="/dashboard?tab=favorites"
                   className="relative p-2 text-gray-700 hover:text-red-600 transition-colors"
                   title="My Favorites"
                 >
@@ -72,16 +72,16 @@ const Header: React.FC = () => {
                     </span>
                   )}
                 </Link>
-                <Link 
-                  to="/dashboard" 
+                <Link
+                  to="/dashboard"
                   className="p-2 text-gray-700 hover:text-blue-600 transition-colors"
                   title="My Profile"
                 >
                   <User className="h-6 w-6" />
                 </Link>
-                {user?.role === 'admin' && (
-                  <Link 
-                    to="/admin" 
+                {user?.role === "admin" && (
+                  <Link
+                    to="/admin"
                     className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 transition-colors font-medium"
                   >
                     Admin
@@ -97,14 +97,14 @@ const Header: React.FC = () => {
               </div>
             ) : (
               <div className="flex items-center space-x-4">
-                <Link 
+                <Link
                   to="/login"
                   className="text-gray-700 hover:text-blue-600 transition-colors font-medium"
                 >
                   Login
                 </Link>
-                <Link 
-                  to="/register" 
+                <Link
+                  to="/register"
                   className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors font-medium"
                 >
                   Sign Up
@@ -118,7 +118,11 @@ const Header: React.FC = () => {
             onClick={() => setIsMenuOpen(!isMenuOpen)}
             className="md:hidden p-2 rounded-md text-gray-700 hover:text-[#2EC4B6] transition-colors"
           >
-            {isMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+            {isMenuOpen ? (
+              <X className="h-6 w-6" />
+            ) : (
+              <Menu className="h-6 w-6" />
+            )}
           </button>
         </div>
 
@@ -126,15 +130,15 @@ const Header: React.FC = () => {
         {isMenuOpen && (
           <div className="md:hidden border-t border-gray-200 py-4">
             <div className="flex flex-col space-y-4">
-              <Link 
-                to="/" 
+              <Link
+                to="/"
                 className="text-gray-700 hover:text-[#2EC4B6] transition-colors font-medium"
                 onClick={() => setIsMenuOpen(false)}
               >
                 Home
               </Link>
-              <Link 
-                to="/cars" 
+              <Link
+                to="/cars"
                 className="text-gray-700 hover:text-[#2EC4B6] transition-colors font-medium"
                 onClick={() => setIsMenuOpen(false)}
               >
@@ -142,38 +146,38 @@ const Header: React.FC = () => {
               </Link>
               {isAuthenticated ? (
                 <>
-                  <Link 
-                    to="/add-car" 
+                  <Link
+                    to="/add-car"
                     className="text-gray-700 hover:text-[#2EC4B6] transition-colors font-medium"
                     onClick={() => setIsMenuOpen(false)}
                   >
                     Sell Car
                   </Link>
-                  <Link 
-                    to="/messages" 
+                  <Link
+                    to="/messages"
                     className="text-gray-700 hover:text-[#2EC4B6] transition-colors font-medium"
                     onClick={() => setIsMenuOpen(false)}
                   >
                     Messages
                   </Link>
-                  <Link 
-                    to="/dashboard?tab=favorites" 
+                  <Link
+                    to="/dashboard?tab=favorites"
                     className="text-gray-700 hover:text-red-600 transition-colors font-medium flex items-center space-x-2"
                     onClick={() => setIsMenuOpen(false)}
                   >
                     <Heart className="h-5 w-5" />
                     <span>Favorites ({user?.favorites?.length || 0})</span>
                   </Link>
-                  <Link 
-                    to="/dashboard" 
+                  <Link
+                    to="/dashboard"
                     className="text-gray-700 hover:text-[#2EC4B6] transition-colors font-medium"
                     onClick={() => setIsMenuOpen(false)}
                   >
                     Dashboard
                   </Link>
-                  {user?.role === 'admin' && (
-                    <Link 
-                      to="/admin" 
+                  {user?.role === "admin" && (
+                    <Link
+                      to="/admin"
                       className="text-[#FE9F1C] hover:text-[#FE9F1C]/80 transition-colors font-medium"
                       onClick={() => setIsMenuOpen(false)}
                     >
@@ -189,15 +193,15 @@ const Header: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <Link 
-                    to="/login" 
+                  <Link
+                    to="/login"
                     className="text-gray-700 hover:text-[#2EC4B6] transition-colors font-medium"
                     onClick={() => setIsMenuOpen(false)}
                   >
                     Login
                   </Link>
-                  <Link 
-                    to="/register" 
+                  <Link
+                    to="/register"
                     className="text-gray-700 hover:text-[#2EC4B6] transition-colors font-medium"
                     onClick={() => setIsMenuOpen(false)}
                   >

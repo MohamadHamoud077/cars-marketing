@@ -5,11 +5,12 @@ import React, {
   ReactNode,
   useCallback,
 } from "react";
+import axios from "axios";
 import axiosInstance from "../api/axios";
 
 export interface ChatMessage {
   id: string;
-  sender: string;
+  sender: string | number;
   message: string;
   timestamp: string;
 }
@@ -43,9 +44,10 @@ interface ChatContextType {
   conversations: Conversation[];
   isLoading: boolean;
   error: string | null;
+  clearConversations: () => void;
   fetchConversations: () => Promise<void>;
   fetchMessages: (conversationId: string) => Promise<ChatMessage[]>;
-  startConversation: (carSlug: string) => Promise<Conversation>;
+  startConversation: (carSlug: string) => Promise<StartedConversation>;
   createWebSocketConnection: (
     conversationId: string,
     token: string,
@@ -62,6 +64,11 @@ const getErrorMessage = (error: unknown, fallback: string): string => {
   return error instanceof Error ? error.message : fallback;
 };
 
+const getConversationTimestamp = (createdAt: string): number => {
+  const timestamp = Date.parse(createdAt);
+  return Number.isNaN(timestamp) ? 0 : timestamp;
+};
+
 export const ChatProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
@@ -70,6 +77,7 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
   const [error, setError] = useState<string | null>(null);
 
   const clearError = useCallback(() => setError(null), []);
+  const clearConversations = useCallback(() => setConversations([]), []);
 
   // Fetch all conversations for the current user
   const fetchConversations = useCallback(async (): Promise<void> => {
@@ -87,12 +95,16 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
       if (!Array.isArray(results)) {
         throw new Error("Unexpected conversations response");
       }
-      setConversations(
-        results.map((conversation: Conversation) => ({
-          ...conversation,
-          conversation_id: String(conversation.conversation_id),
-        })),
+      const orderedConversations = results.map((conversation: Conversation) => ({
+        ...conversation,
+        conversation_id: String(conversation.conversation_id),
+      }));
+      orderedConversations.sort(
+        (left: Conversation, right: Conversation) =>
+          getConversationTimestamp(right.created_at) -
+          getConversationTimestamp(left.created_at),
       );
+      setConversations(orderedConversations);
     } catch (error: unknown) {
       console.error("Error fetching conversations:", error);
       const errorMessage = getErrorMessage(
@@ -125,7 +137,7 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
         return messages.map(
           (msg: {
             id: string | number;
-            sender: string;
+            sender: string | number;
             message: string;
             timestamp: string;
           }) => ({
@@ -208,6 +220,7 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
         conversations,
         isLoading,
         error,
+        clearConversations,
         fetchConversations,
         fetchMessages,
         startConversation,

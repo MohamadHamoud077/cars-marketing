@@ -43,6 +43,7 @@ interface UserContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  getAccessToken: () => string | null;
   login: (
     email: string,
     password: string,
@@ -543,8 +544,9 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({
     <UserContext.Provider
       value={{
         user,
-        isAuthenticated: !!user, // !! تحول قيمة user إلى Boolean
+        isAuthenticated: !!user,
         isLoading,
+        getAccessToken: tokenManager.getAccessToken,
         login,
         logout,
         register,

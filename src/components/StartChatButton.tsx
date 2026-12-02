@@ -23,13 +23,17 @@ const StartChatButton: React.FC<StartChatButtonProps> = ({
     const { startConversation } = useChat();
     const navigate = useNavigate();
     const [isLoading, setIsLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
-    // Don't show button if user is the seller
-    if (user?.username === sellerUsername) {
+    const sellerIdentifier = sellerUsername?.trim().toLowerCase();
+    const isOwnListing = !!sellerIdentifier && [user?.username, user?.email]
+        .some(identifier => identifier?.trim().toLowerCase() === sellerIdentifier);
+    if (isOwnListing) {
         return null;
     }
 
     const handleStartChat = async () => {
+        setError(null);
         if (!isAuthenticated) {
             // Redirect to login
             navigate('/login', {
@@ -49,18 +53,12 @@ const StartChatButton: React.FC<StartChatButtonProps> = ({
             navigate('/messages', {
                 state: { selectedConversationId: conversation.conversation_id }
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Error starting conversation:', error);
+            setError(error instanceof Error ? error.message : 'Could not start the conversation. Please try again.');
         } finally {
             setIsLoading(false);
         }
-    };
-
-    // Size classes
-    const sizeClasses = {
-        sm: 'px-3 py-1.5 text-sm',
-        md: 'px-4 py-2 text-sm',
-        lg: 'px-6 py-3 text-base'
     };
 
     // Icon size classes
@@ -88,6 +86,7 @@ const StartChatButton: React.FC<StartChatButtonProps> = ({
 
     if (variant === 'icon') {
         return (
+            <div className="text-center">
             <button
                 onClick={handleStartChat}
                 disabled={isLoading}
@@ -100,10 +99,13 @@ const StartChatButton: React.FC<StartChatButtonProps> = ({
                     <MessageCircle className={iconSizeClasses[size]} />
                 )}
             </button>
+            {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+            </div>
         );
     }
 
     return (
+        <div>
         <button
             onClick={handleStartChat}
             disabled={isLoading}
@@ -121,6 +123,8 @@ const StartChatButton: React.FC<StartChatButtonProps> = ({
                 </>
             )}
         </button>
+        {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+        </div>
     );
 };
 

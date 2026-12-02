@@ -35,6 +35,10 @@ export interface Conversation {
   created_at: string;
 }
 
+export interface StartedConversation {
+  conversation_id: string;
+}
+
 interface ChatContextType {
   conversations: Conversation[];
   isLoading: boolean;
@@ -51,6 +55,13 @@ interface ChatContextType {
 
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
 
+const getErrorMessage = (error: unknown, fallback: string): string => {
+  if (axios.isAxiosError<{ detail?: string }>(error)) {
+    return error.response?.data?.detail || fallback;
+  }
+  return error instanceof Error ? error.message : fallback;
+};
+
 export const ChatProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
@@ -58,7 +69,7 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const clearError = () => setError(null);
+  const clearError = useCallback(() => setError(null), []);
 
   // Fetch all conversations for the current user
   const fetchConversations = useCallback(async (): Promise<void> => {
@@ -71,11 +82,23 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
       const response = await axiosInstance.get("/chats/");
       console.log("Conversations response:", response.data);
 
-      setConversations(response.data.results || []);
-    } catch (error: any) {
+      const data = response.data;
+      const results = Array.isArray(data) ? data : data.results;
+      if (!Array.isArray(results)) {
+        throw new Error("Unexpected conversations response");
+      }
+      setConversations(
+        results.map((conversation: Conversation) => ({
+          ...conversation,
+          conversation_id: String(conversation.conversation_id),
+        })),
+      );
+    } catch (error: unknown) {
       console.error("Error fetching conversations:", error);
-      const errorMessage =
-        error.response?.data?.detail || "Failed to fetch conversations";
+      const errorMessage = getErrorMessage(
+        error,
+        "Failed to fetch conversations",
+      );
       setError(errorMessage);
       throw error;
     } finally {
@@ -90,26 +113,31 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
         setError(null);
         console.log("Fetching messages for conversation:", conversationId);
 
-        // Use the correct endpoint from your backend URLs
         const response = await axiosInstance.get(
           `/chats/${conversationId}/messages/`,
         );
-        console.log("Messages response:", response.data);
+        const data = response.data;
+        const messages = Array.isArray(data) ? data : data.results;
+        if (!Array.isArray(messages)) {
+          throw new Error("Unexpected messages response");
+        }
 
-        // Fix: Extract the results array from the paginated response
-        const messages = response.data.results || [];
-
-        return messages.map((msg: any) => ({
-          id: msg.id.toString(),
-          sender: msg.sender,
-          message: msg.message,
-          timestamp: msg.timestamp,
-        }));
-      } catch (error: any) {
+        return messages.map(
+          (msg: {
+            id: string | number;
+            sender: string;
+            message: string;
+            timestamp: string;
+          }) => ({
+            id: String(msg.id),
+            sender: msg.sender,
+            message: msg.message,
+            timestamp: msg.timestamp,
+          }),
+        );
+      } catch (error: unknown) {
         console.error("Error fetching messages:", error);
-        const errorMessage =
-          error.response?.data?.detail || "Failed to fetch messages";
-        setError(errorMessage);
+        const errorMessage = getErrorMessage(error, "Failed to fetch messages");
         throw new Error(errorMessage);
       }
     },
@@ -118,7 +146,7 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
 
   // Start a new conversation
   const startConversation = useCallback(
-    async (carSlug: string): Promise<Conversation> => {
+    async (carSlug: string): Promise<StartedConversation> => {
       try {
         setError(null);
         console.log("Starting conversation for car:", carSlug);
@@ -128,25 +156,20 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
           car_slug: carSlug,
         });
 
-        const newConversation: Conversation = response.data;
-        console.log("New conversation created:", newConversation);
-
-        // Add to conversations list if not already present
-        setConversations((prev) => {
-          const exists = prev.some(
-            (conv) => conv.conversation_id === newConversation.conversation_id,
-          );
-          if (exists) {
-            return prev;
-          }
-          return [newConversation, ...prev];
-        });
-
-        return newConversation;
-      } catch (error: any) {
+        const conversationId: unknown = response.data?.conversation_id;
+        if (
+          typeof conversationId !== "string" &&
+          typeof conversationId !== "number"
+        ) {
+          throw new Error("The chat service did not return a conversation ID.");
+        }
+        return { conversation_id: String(conversationId) };
+      } catch (error: unknown) {
         console.error("Error starting conversation:", error);
-        const errorMessage =
-          error.response?.data?.detail || "Failed to start conversation";
+        const errorMessage = getErrorMessage(
+          error,
+          "Failed to start conversation",
+        );
         setError(errorMessage);
         throw new Error(errorMessage);
       }
@@ -154,78 +177,27 @@ export const ChatProvider: React.FC<{ children: ReactNode }> = ({
     [],
   );
 
-  // Improved WebSocket connection with better error handling
   const createWebSocketConnection = useCallback(
     (conversationId: string, token: string): WebSocket => {
-      try {
-        // Determine the WebSocket URL based on environment
-        const protocol = "ws:";
-        const host = "127.0.0.1:8001";
-
-        const wsUrl = `${protocol}//${host}/ws/chat/${conversationId}/?token=${token}`;
-        console.log("Creating WebSocket connection to:", wsUrl);
-
-        const ws = new WebSocket(wsUrl);
-
-        ws.onopen = () => {
-          console.log(
-            `WebSocket connected for conversation: ${conversationId}`,
-          );
-          clearError();
-        };
-
-        ws.onclose = (event) => {
-          console.log("WebSocket disconnected:", event.code, event.reason);
-
-          // More detailed error messages based on close codes
-          switch (event.code) {
-            case 1000:
-              console.log("WebSocket closed normally");
-              break;
-            case 1001:
-              console.log("WebSocket closed: going away");
-              break;
-            case 1006:
-              console.error(
-                "WebSocket closed abnormally - possible connection issues",
-              );
-              setError(
-                "Connection lost. Please check if the chat server is running.",
-              );
-              break;
-            case 1011:
-              console.error("WebSocket closed: server error");
-              setError("Server error occurred. Please try again.");
-              break;
-            case 1015:
-              console.error("WebSocket closed: TLS handshake failed");
-              setError(
-                "Secure connection failed. Please check your connection.",
-              );
-              break;
-            default:
-              console.warn(
-                `WebSocket closed with code: ${event.code}, reason: ${event.reason}`,
-              );
-              setError(
-                `Connection closed unexpectedly (${event.code}). Please refresh the page.`,
-              );
-          }
-        };
-
-        ws.onerror = (error) => {
-          console.error("WebSocket error:", error);
-          setError(
-            "Failed to connect to chat server. Please check if the server is running.",
-          );
-        };
-
-        return ws;
-      } catch (error) {
-        console.error("Failed to create WebSocket connection:", error);
-        setError("Failed to create chat connection.");
-        throw error;
+      if (!token) {
+        throw new Error("No access token is available for chat.");
       }
+
+      const apiBaseUrl = axiosInstance.defaults.baseURL;
+      if (!apiBaseUrl) {
+        throw new Error("The API base URL is not configured.");
+      }
+
+      const backendUrl = new URL(apiBaseUrl, window.location.href);
+      if (backendUrl.protocol !== "http:" && backendUrl.protocol !== "https:") {
+        throw new Error("The API base URL must use HTTP or HTTPS.");
+      }
+      backendUrl.protocol = backendUrl.protocol === "https:" ? "wss:" : "ws:";
+      backendUrl.pathname = `/ws/chat/${encodeURIComponent(conversationId)}/`;
+      backendUrl.search = "";
+      backendUrl.searchParams.set("token", token);
+
+      return new WebSocket(backendUrl.toString());
     },
     [],
   );

@@ -1,12 +1,29 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Send, Search, User, MoreVertical, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Send, Search, User, AlertCircle } from 'lucide-react';
 import { useUser } from '../context/UserContext';
 import { useChat, ChatMessage, Conversation } from '../context/ChatContext';
 import { useLocation } from 'react-router-dom';
 import { getImageUrl } from '../constants/backend';
 
+type SocketStatus = 'idle' | 'connecting' | 'open' | 'closed' | 'error';
+
+const mergeMessages = (first: ChatMessage[], second: ChatMessage[]): ChatMessage[] => {
+  const messagesById = new Map<string, ChatMessage>();
+  [...first, ...second].forEach(message => messagesById.set(message.id, message));
+  return Array.from(messagesById.values());
+};
+
+const isIncomingMessage = (data: unknown): data is ChatMessage => {
+  if (typeof data !== 'object' || data === null) return false;
+  const message = data as Record<string, unknown>;
+  return (typeof message.id === 'string' || typeof message.id === 'number') &&
+    typeof message.sender === 'string' &&
+    typeof message.message === 'string' &&
+    typeof message.timestamp === 'string';
+};
+
 const ChatPage: React.FC = () => {
-  const { user } = useUser();
+  const { user, getAccessToken } = useUser();
   const {
     conversations,
     isLoading,
@@ -23,8 +40,14 @@ const ChatPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+  const [hasLoadedConversations, setHasLoadedConversations] = useState(false);
+  const [socketStatus, setSocketStatus] = useState<SocketStatus>('idle');
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
   
   const wsRef = useRef<WebSocket | null>(null);
+  const activeConversationRef = useRef<string | null>(null);
+  const handledInitialConversationRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Always scroll to bottom of the chat box only
@@ -53,115 +76,169 @@ const ChatPage: React.FC = () => {
     }
   }, [messages, user?.username]);
 
-  // Load messages for a conversation
-  const loadMessages = async (conversationId: string) => {
-    try {
-      setIsLoadingMessages(true);
-      const messagesData = await fetchMessages(conversationId);
-      setMessages(messagesData);
-      
-      // Force immediate scroll after loading messages
-      setTimeout(() => {
-        scrollToBottom(true);
-      }, 100);
-    } catch (error: any) {
-      console.error('Error loading messages:', error);
-    } finally {
-      setIsLoadingMessages(false);
-    }
-  };
-
-  // Connect to WebSocket
-  const connectWebSocket = (conversationId: string) => {
-    // Close existing connection
-    if (wsRef.current) {
-      wsRef.current.close();
+  const connectWebSocket = useCallback((conversationId: string) => {
+    const previousSocket = wsRef.current;
+    wsRef.current = null;
+    if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
+      previousSocket.close(1000, 'Conversation changed');
     }
 
-    // Get access token for WebSocket authentication
-    const token = localStorage.getItem('access_token');
+    const token = getAccessToken();
     if (!token) {
-      console.error('No access token found');
+      setSocketStatus('error');
+      setConnectionError('Your access token is unavailable. Please sign in again.');
       return;
     }
 
+    setSocketStatus('connecting');
+    setConnectionError(null);
     try {
       const ws = createWebSocketConnection(conversationId, token);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (wsRef.current !== ws || activeConversationRef.current !== conversationId) return;
+        setSocketStatus('open');
+        setConnectionError(null);
+      };
 
       ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        
-        // Handle regular messages only
-        const newMessage: ChatMessage = {
-          id: data.id || Date.now().toString(),
-          sender: data.sender,
-          message: data.message,
-          timestamp: data.timestamp,
-        };
-        
-        setMessages(prev => [...prev, newMessage]);
+        if (wsRef.current !== ws || activeConversationRef.current !== conversationId) return;
+        try {
+          const data: unknown = JSON.parse(event.data);
+          if (!isIncomingMessage(data)) {
+            setConnectionError('The chat server sent a message in an unexpected format.');
+            return;
+          }
+          const incomingMessage: ChatMessage = { ...data, id: String(data.id) };
+          setMessages(previous => previous.some(message => message.id === incomingMessage.id)
+            ? previous
+            : [...previous, incomingMessage]);
+        } catch {
+          setConnectionError('Could not read a message from the chat server.');
+        }
       };
 
-      wsRef.current = ws;
+      ws.onerror = () => {
+        if (wsRef.current !== ws || activeConversationRef.current !== conversationId) return;
+        setSocketStatus('error');
+        setConnectionError('Could not connect to the chat server. Check the server and try reconnecting.');
+      };
+
+      ws.onclose = (event) => {
+        if (wsRef.current !== ws || activeConversationRef.current !== conversationId) return;
+        wsRef.current = null;
+        if (event.code === 1000) {
+          setSocketStatus('closed');
+          setConnectionError('Connection closed. Reconnect to continue messaging.');
+        } else {
+          setSocketStatus('error');
+          setConnectionError(event.reason || `Connection lost (${event.code}). Reconnect to continue messaging.`);
+        }
+      };
     } catch (error) {
-      console.error('Failed to create WebSocket connection:', error);
+      setSocketStatus('error');
+      setConnectionError(error instanceof Error ? error.message : 'Failed to create the chat connection.');
     }
-  };
+  }, [createWebSocketConnection, getAccessToken]);
 
-  // Handle conversation selection
-  const handleConversationSelect = (conversationId: string) => {
-    setSelectedConversation(conversationId);
-    setMessages([]); // Clear previous messages
-    loadMessages(conversationId);
-    connectWebSocket(conversationId);
-    clearError();
-  };
-
-  // Send message
-  const handleSendMessage = (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    // If WebSocket is not connected, try to reconnect
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      if (selectedConversation) {
-        connectWebSocket(selectedConversation);
-      }
+  const handleConversationSelect = useCallback((conversationId: string) => {
+    if (activeConversationRef.current === conversationId &&
+      wsRef.current &&
+      wsRef.current.readyState < WebSocket.CLOSING) {
       return;
     }
-    
-    if (messageText.trim()) {
-      const messageData = {
-        message: messageText.trim()
-      };
-      
-      wsRef.current.send(JSON.stringify(messageData));
+
+    activeConversationRef.current = conversationId;
+    setSelectedConversation(conversationId);
+    setMessages([]);
+    setMessagesError(null);
+    setMessageText('');
+    setIsLoadingMessages(true);
+    clearError();
+    connectWebSocket(conversationId);
+
+    fetchMessages(conversationId)
+      .then(history => {
+        if (activeConversationRef.current !== conversationId) return;
+        setMessages(current => mergeMessages(history, current));
+        setTimeout(() => scrollToBottom(true), 100);
+      })
+      .catch(error => {
+        if (activeConversationRef.current !== conversationId) return;
+        setMessagesError(error instanceof Error ? error.message : 'Could not load message history.');
+      })
+      .finally(() => {
+        if (activeConversationRef.current === conversationId) {
+          setIsLoadingMessages(false);
+        }
+      });
+  }, [clearError, connectWebSocket, fetchMessages]);
+
+  const handleSendMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    const message = messageText.trim();
+    const socket = wsRef.current;
+    if (!message) return;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      setConnectionError('Message not sent: the chat connection is not open. Reconnect and try again.');
+      return;
+    }
+
+    try {
+      socket.send(JSON.stringify({ message }));
       setMessageText('');
-      
-      // Do NOT scroll to bottom immediately when sending (let new message arrival handle it)
-      // setTimeout(() => scrollToBottom(), 10);
+      setConnectionError(null);
+    } catch (error) {
+      console.error('Failed to send chat message:', error);
+      setConnectionError(error instanceof Error
+        ? `Message not sent: ${error.message}`
+        : 'Message not sent. Please try again.');
     }
   };
 
-  // Load conversations and handle initial selection
   useEffect(() => {
     if (user) {
-      fetchConversations();
+      setHasLoadedConversations(false);
+      fetchConversations()
+        .then(() => setHasLoadedConversations(true))
+        .catch(error => {
+          console.error('Failed to load conversations:', error);
+          setHasLoadedConversations(true);
+        });
     }
   }, [user, fetchConversations]);
 
-  // Handle initial conversation selection from navigation state
   useEffect(() => {
     const state = location.state as { selectedConversationId?: string } | null;
-    if (state?.selectedConversationId && conversations.length > 0) {
-      handleConversationSelect(state.selectedConversationId);
+    const conversationId = state?.selectedConversationId;
+    if (!conversationId || !hasLoadedConversations || isLoading) {
+      return;
     }
-  }, [conversations, location.state]);
 
-  // Cleanup WebSocket on unmount
+    const conversationExists = conversations.some(
+      conversation => conversation.conversation_id === conversationId
+    );
+    if (!conversationExists) {
+      if (handledInitialConversationRef.current === conversationId) return;
+      handledInitialConversationRef.current = conversationId;
+      setSelectedConversation(conversationId);
+      setMessagesError('This conversation could not be found. Refresh your conversations and try again.');
+      return;
+    }
+
+    handledInitialConversationRef.current = conversationId;
+    setMessagesError(null);
+    handleConversationSelect(conversationId);
+  }, [conversations, handleConversationSelect, hasLoadedConversations, isLoading, location.state]);
+
   useEffect(() => {
     return () => {
-      if (wsRef.current) {
-        wsRef.current.close();
+      activeConversationRef.current = null;
+      const socket = wsRef.current;
+      wsRef.current = null;
+      if (socket && socket.readyState < WebSocket.CLOSING) {
+        socket.close(1000, 'Chat page left');
       }
     };
   }, []);
@@ -248,7 +325,13 @@ const ChatPage: React.FC = () => {
                   <button
                     onClick={() => {
                       clearError();
-                      fetchConversations();
+                      setHasLoadedConversations(false);
+                      fetchConversations()
+                        .then(() => setHasLoadedConversations(true))
+                        .catch(retryError => {
+                          console.error('Failed to reload conversations:', retryError);
+                          setHasLoadedConversations(true);
+                        });
                     }}
                     className="text-sm text-blue-500 hover:text-blue-700"
                   >
@@ -343,16 +426,41 @@ const ChatPage: React.FC = () => {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center space-x-2">
-                      <button className="p-2 text-gray-500 hover:text-gray-700 transition-colors">
-                        <MoreVertical className="h-5 w-5" />
-                      </button>
+                    <div className="flex items-center space-x-3">
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        className={`text-sm ${
+                          socketStatus === 'open' ? 'text-green-600' :
+                          socketStatus === 'error' ? 'text-red-600' : 'text-gray-500'
+                        }`}
+                      >
+                        {socketStatus === 'open' ? 'Connected' :
+                          socketStatus === 'connecting' ? 'Connecting...' :
+                          socketStatus === 'closed' ? 'Disconnected' :
+                          socketStatus === 'error' ? 'Connection error' : 'Not connected'}
+                      </span>
+                      {(socketStatus === 'closed' || socketStatus === 'error') && (
+                        <button
+                          type="button"
+                          onClick={() => connectWebSocket(selectedConversationData.conversation_id)}
+                          className="text-sm text-blue-600 hover:text-blue-800"
+                        >
+                          Reconnect
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
 
                 {/* Messages */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-4" id="messages-container">
+                  {(connectionError || messagesError) && (
+                    <div role="alert" className="flex items-start text-sm text-red-600 bg-red-50 p-3 rounded-lg">
+                      <AlertCircle className="h-5 w-5 mr-2 flex-shrink-0" />
+                      <span>{connectionError || messagesError}</span>
+                    </div>
+                  )}
                   {isLoadingMessages ? (
                     <div className="flex justify-center items-center h-32">
                       <div className="text-gray-500">Loading messages...</div>
@@ -360,8 +468,14 @@ const ChatPage: React.FC = () => {
                   ) : messages.length === 0 ? (
                     <div className="flex justify-center items-center h-32">
                       <div className="text-gray-500 text-center">
-                        <p>No messages yet</p>
-                        <p className="text-sm mt-1">Start the conversation!</p>
+                        {messagesError ? (
+                          <p>Message history could not be loaded.</p>
+                        ) : (
+                          <>
+                            <p>No messages yet</p>
+                            <p className="text-sm mt-1">Start the conversation!</p>
+                          </>
+                        )}
                       </div>
                     </div>
                   ) : (
@@ -406,13 +520,14 @@ const ChatPage: React.FC = () => {
                       type="text"
                       value={messageText}
                       onChange={(e) => setMessageText(e.target.value)}
-                      placeholder={wsRef.current?.readyState === WebSocket.OPEN ? "Type your message..." : "Connecting..."}
-                      disabled={!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN}
+                      placeholder={socketStatus === 'open' ? 'Type your message...' :
+                        socketStatus === 'connecting' ? 'Connecting...' : 'Reconnect to send a message'}
+                      disabled={socketStatus !== 'open'}
                       className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
                     />
                     <button
                       type="submit"
-                      disabled={!messageText.trim() || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN}
+                      disabled={!messageText.trim() || socketStatus !== 'open'}
                       className="bg-[#2EC4B6] text-white p-2 rounded-lg hover:bg-[#2EC4B6]/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Send className="h-5 w-5" />
@@ -424,8 +539,12 @@ const ChatPage: React.FC = () => {
               <div className="flex-1 flex items-center justify-center">
                 <div className="text-center">
                   <User className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-                  <h3 className="text-lg font-medium text-gray-900 mb-2">No conversation selected</h3>
-                  <p className="text-gray-600">Choose a conversation to start messaging</p>
+                  <h3 className="text-lg font-medium text-gray-900 mb-2">
+                    {selectedConversation ? 'Conversation unavailable' : 'No conversation selected'}
+                  </h3>
+                  <p className="text-gray-600">
+                    {messagesError || 'Choose a conversation to start messaging'}
+                  </p>
                 </div>
               </div>
             )}

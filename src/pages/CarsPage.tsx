@@ -1,29 +1,37 @@
-import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CarListing, useCars } from '../context/CarsContext';
-import { Car, Search, Filter, Grid, List, ChevronLeft, ChevronRight, Star } from 'lucide-react';
-import { backendUrl, getImageUrl } from '../constants/backend';
-import StartChatButton from '../components/StartChatButton';
+import React, { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
+import { CarListing, useCars } from "../context/CarsContext";
+import {
+  Car,
+  Search,
+  Grid,
+  List,
+  ChevronLeft,
+  ChevronRight,
+  Star,
+} from "lucide-react";
+import { getImageUrl } from "../constants/backend";
+import StartChatButton from "../components/StartChatButton";
 
 const CarsPage: React.FC = () => {
   const { cars, searchCars } = useCars();
   const [searchParams] = useSearchParams();
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState("");
   const [filteredCars, setFilteredCars] = useState<CarListing[]>([]);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [currentPage, setCurrentPage] = useState(1);
   const [filters, setFilters] = useState({
-    minPrice: '',
-    maxPrice: '',
-    make: '',
-    year: '',
-    fuelType: '',
-    transmission: ''
+    minPrice: "",
+    maxPrice: "",
+    make: "",
+    year: "",
+    fuelType: "",
+    transmission: "",
   });
 
   const carsPerPage = 12;
-  const category = searchParams.get('category');
-  const search = searchParams.get('search');
+  const category = searchParams.get("category");
+  const search = searchParams.get("search");
 
   // Utility function to sort cars by premium priority
   const sortCarsByPriority = (carsToSort: CarListing[]) => {
@@ -31,13 +39,14 @@ const CarsPage: React.FC = () => {
       // First sort by premium status and priority
       if (a.is_premium_listing && !b.is_premium_listing) return -1;
       if (!a.is_premium_listing && b.is_premium_listing) return 1;
-      
+
       // If both are premium, sort by priority score (higher first)
       if (a.is_premium_listing && b.is_premium_listing) {
-        const priorityDiff = (b.premium_priority || 0) - (a.premium_priority || 0);
+        const priorityDiff =
+          (b.premium_priority || 0) - (a.premium_priority || 0);
         if (priorityDiff !== 0) return priorityDiff;
       }
-      
+
       // For same priority or non-premium cars, sort by creation date (newer first)
       const dateA = new Date(a.created_at || 0);
       const dateB = new Date(b.created_at || 0);
@@ -47,7 +56,7 @@ const CarsPage: React.FC = () => {
 
   // Listen for changes in the URL (search param) and update searchTerm and filteredCars accordingly
   useEffect(() => {
-    const search = searchParams.get('search') || '';
+    const search = searchParams.get("search") || "";
     setSearchTerm(search);
 
     const fetchSearchResults = async () => {
@@ -84,13 +93,17 @@ const CarsPage: React.FC = () => {
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (searchTerm.trim()) {
-      window.history.replaceState(null, '', `?search=${encodeURIComponent(searchTerm)}`);
+      window.history.replaceState(
+        null,
+        "",
+        `?search=${encodeURIComponent(searchTerm)}`,
+      );
       const results = await searchCars(searchTerm);
       const sortedResults = sortCarsByPriority(results);
       setFilteredCars(sortedResults);
       setCurrentPage(1);
     } else {
-      window.history.replaceState(null, '', window.location.pathname);
+      window.history.replaceState(null, "", window.location.pathname);
       const sortedCars = sortCarsByPriority(cars);
       setFilteredCars(sortedCars);
     }
@@ -99,28 +112,43 @@ const CarsPage: React.FC = () => {
   const handleFilterChange = (filterName: string, value: string) => {
     const newFilters = { ...filters, [filterName]: value };
     setFilters(newFilters);
-    
+
     let filtered = cars;
-    
+
     if (newFilters.minPrice) {
-      filtered = filtered.filter(car => parseInt(car.price) >= parseInt(newFilters.minPrice));
+      filtered = filtered.filter(
+        (car) => parseInt(car.price) >= parseInt(newFilters.minPrice),
+      );
     }
     if (newFilters.maxPrice) {
-      filtered = filtered.filter(car => parseInt(car.price) <= parseInt(newFilters.maxPrice));
+      filtered = filtered.filter(
+        (car) => parseInt(car.price) <= parseInt(newFilters.maxPrice),
+      );
     }
     if (newFilters.make) {
-      filtered = filtered.filter(car => car.brand.toLowerCase() === newFilters.make.toLowerCase());
+      filtered = filtered.filter(
+        (car) => car.brand.toLowerCase() === newFilters.make.toLowerCase(),
+      );
     }
     if (newFilters.year) {
-      filtered = filtered.filter(car => car.manufacture_year.toString() === newFilters.year);
+      filtered = filtered.filter(
+        (car) => car.manufacture_year.toString() === newFilters.year,
+      );
     }
     if (newFilters.fuelType) {
-      filtered = filtered.filter(car => car.fuel_type.toLowerCase() === newFilters.fuelType.toLowerCase());
+      filtered = filtered.filter(
+        (car) =>
+          car.fuel_type.toLowerCase() === newFilters.fuelType.toLowerCase(),
+      );
     }
     if (newFilters.transmission) {
-      filtered = filtered.filter(car => car.transmission.toLowerCase() === newFilters.transmission.toLowerCase());
+      filtered = filtered.filter(
+        (car) =>
+          car.transmission.toLowerCase() ===
+          newFilters.transmission.toLowerCase(),
+      );
     }
-    
+
     // Sort filtered results with premium priority
     const sortedFiltered = sortCarsByPriority(filtered);
     setFilteredCars(sortedFiltered);
@@ -129,14 +157,14 @@ const CarsPage: React.FC = () => {
 
   const clearFilters = () => {
     setFilters({
-      minPrice: '',
-      maxPrice: '',
-      make: '',
-      year: '',
-      fuelType: '',
-      transmission: ''
+      minPrice: "",
+      maxPrice: "",
+      make: "",
+      year: "",
+      fuelType: "",
+      transmission: "",
     });
-    setSearchTerm('');
+    setSearchTerm("");
     const sortedCars = sortCarsByPriority(cars);
     setFilteredCars(sortedCars);
     setCurrentPage(1);
@@ -149,11 +177,13 @@ const CarsPage: React.FC = () => {
   const currentCars = filteredCars.slice(startIndex, endIndex);
 
   // Count premium cars in current results
-  const premiumCount = filteredCars.filter(car => car.is_premium_listing).length;
+  const premiumCount = filteredCars.filter(
+    (car) => car.is_premium_listing,
+  ).length;
 
   const goToPage = (page: number) => {
     setCurrentPage(page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   return (
@@ -162,16 +192,23 @@ const CarsPage: React.FC = () => {
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900 mb-4">
-            {category ? `Browsing: ${category}` : search ? `Search Results for "${search}"` : 'Browse Cars'}
+            {category
+              ? `Browsing: ${category}`
+              : search
+                ? `Search Results for "${search}"`
+                : "Browse Cars"}
           </h1>
           <div className="flex items-center gap-4 text-gray-600">
             <p>
-              {filteredCars.length} car{filteredCars.length !== 1 ? 's' : ''} available
+              {filteredCars.length} car{filteredCars.length !== 1 ? "s" : ""}{" "}
+              available
             </p>
             {premiumCount > 0 && (
               <div className="flex items-center gap-1 text-orange-600">
                 <Star className="h-4 w-4 fill-current" />
-                <span className="text-sm font-medium">{premiumCount} Premium</span>
+                <span className="text-sm font-medium">
+                  {premiumCount} Premium
+                </span>
               </div>
             )}
           </div>
@@ -206,10 +243,12 @@ const CarsPage: React.FC = () => {
             {/* Row 1: Make and Price Range */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Make</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Make
+                </label>
                 <select
                   value={filters.make}
-                  onChange={(e) => handleFilterChange('make', e.target.value)}
+                  onChange={(e) => handleFilterChange("make", e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-[#2EC4B6] focus:border-transparent"
                 >
                   <option value="">All Makes</option>
@@ -261,22 +300,30 @@ const CarsPage: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Min Price</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Min Price
+                  </label>
                   <input
                     type="number"
                     placeholder="Min"
                     value={filters.minPrice}
-                    onChange={(e) => handleFilterChange('minPrice', e.target.value)}
+                    onChange={(e) =>
+                      handleFilterChange("minPrice", e.target.value)
+                    }
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-[#2EC4B6] focus:border-transparent"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Max Price</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Max Price
+                  </label>
                   <input
                     type="number"
                     placeholder="Max"
                     value={filters.maxPrice}
-                    onChange={(e) => handleFilterChange('maxPrice', e.target.value)}
+                    onChange={(e) =>
+                      handleFilterChange("maxPrice", e.target.value)
+                    }
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-[#2EC4B6] focus:border-transparent"
                   />
                 </div>
@@ -286,22 +333,28 @@ const CarsPage: React.FC = () => {
             {/* Row 2: Year, Fuel Type, and Transmission */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Year</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Year
+                </label>
                 <input
                   type="number"
                   placeholder="e.g., 2020"
                   value={filters.year}
-                  onChange={(e) => handleFilterChange('year', e.target.value)}
+                  onChange={(e) => handleFilterChange("year", e.target.value)}
                   min="1900"
                   max={new Date().getFullYear() + 1}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-[#2EC4B6] focus:border-transparent"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Fuel Type</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Fuel Type
+                </label>
                 <select
                   value={filters.fuelType}
-                  onChange={(e) => handleFilterChange('fuelType', e.target.value)}
+                  onChange={(e) =>
+                    handleFilterChange("fuelType", e.target.value)
+                  }
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-[#2EC4B6] focus:border-transparent"
                 >
                   <option value="">All Types</option>
@@ -312,10 +365,14 @@ const CarsPage: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Transmission</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Transmission
+                </label>
                 <select
                   value={filters.transmission}
-                  onChange={(e) => handleFilterChange('transmission', e.target.value)}
+                  onChange={(e) =>
+                    handleFilterChange("transmission", e.target.value)
+                  }
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-[#2EC4B6] focus:border-transparent"
                 >
                   <option value="">All Types</option>
@@ -343,32 +400,33 @@ const CarsPage: React.FC = () => {
             <span className="text-sm text-gray-600">View:</span>
             <div className="flex bg-gray-200 rounded-lg p-1">
               <button
-                onClick={() => setViewMode('grid')}
+                onClick={() => setViewMode("grid")}
                 className={`p-2 rounded-md transition-colors ${
-                  viewMode === 'grid' 
-                    ? 'bg-[#2EC4B6] text-white' 
-                    : 'text-gray-600 hover:text-gray-900'
+                  viewMode === "grid"
+                    ? "bg-[#2EC4B6] text-white"
+                    : "text-gray-600 hover:text-gray-900"
                 }`}
               >
                 <Grid className="h-4 w-4" />
               </button>
               <button
-                onClick={() => setViewMode('list')}
+                onClick={() => setViewMode("list")}
                 className={`p-2 rounded-md transition-colors ${
-                  viewMode === 'list' 
-                    ? 'bg-[#2EC4B6] text-white' 
-                    : 'text-gray-600 hover:text-gray-900'
+                  viewMode === "list"
+                    ? "bg-[#2EC4B6] text-white"
+                    : "text-gray-600 hover:text-gray-900"
                 }`}
               >
                 <List className="h-4 w-4" />
               </button>
             </div>
           </div>
-          
+
           {/* Premium cars indicator */}
           {premiumCount > 0 && (
             <div className="text-sm text-gray-600">
-              <span className="text-orange-600 font-medium">Premium cars</span> are shown first
+              <span className="text-orange-600 font-medium">Premium cars</span>{" "}
+              are shown first
             </div>
           )}
         </div>
@@ -377,8 +435,12 @@ const CarsPage: React.FC = () => {
         {currentCars.length === 0 ? (
           <div className="text-center py-12">
             <Car className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-            <h3 className="text-xl font-semibold text-gray-900 mb-2">No cars found</h3>
-            <p className="text-gray-600 mb-4">Try adjusting your filters to see more results.</p>
+            <h3 className="text-xl font-semibold text-gray-900 mb-2">
+              No cars found
+            </h3>
+            <p className="text-gray-600 mb-4">
+              Try adjusting your filters to see more results.
+            </p>
             <button
               onClick={clearFilters}
               className="px-6 py-2 bg-[#2EC4B6] text-white rounded-lg hover:bg-teal-600 transition-colors"
@@ -388,23 +450,28 @@ const CarsPage: React.FC = () => {
           </div>
         ) : (
           <>
-            <div className={viewMode === 'grid' 
-              ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6' 
-              : 'space-y-4'
-            }>
+            <div
+              className={
+                viewMode === "grid"
+                  ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
+                  : "space-y-4"
+              }
+            >
               {currentCars.map((car) => (
                 <div
                   key={car.slug}
                   className={`bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow ${
-                    viewMode === 'list' ? 'flex' : ''
-                  } ${car.is_premium_listing ? 'ring-2 ring-orange-200' : ''}`}
+                    viewMode === "list" ? "flex" : ""
+                  } ${car.is_premium_listing ? "ring-2 ring-orange-200" : ""}`}
                 >
-                  <div className={viewMode === 'list' ? 'w-64 flex-shrink-0' : ''}>
+                  <div
+                    className={viewMode === "list" ? "w-64 flex-shrink-0" : ""}
+                  >
                     <div className="relative">
                       <img
                         src={getImageUrl(car.first_image)}
                         alt={`${car.brand} ${car.model}`}
-                        className={`w-full object-cover ${viewMode === 'list' ? 'h-48' : 'h-48'}`}
+                        className={`w-full object-cover ${viewMode === "list" ? "h-48" : "h-48"}`}
                       />
                       {/* Premium badge */}
                       {car.is_premium_listing && (
@@ -417,7 +484,9 @@ const CarsPage: React.FC = () => {
                       )}
                       {/* New badge */}
                       {car.is_new && (
-                        <div className={`absolute top-2 ${car.is_premium_listing ? 'left-20' : 'left-2'}`}>
+                        <div
+                          className={`absolute top-2 ${car.is_premium_listing ? "left-20" : "left-2"}`}
+                        >
                           <span className="bg-blue-600 text-white px-2 py-1 rounded-full text-xs font-semibold">
                             New
                           </span>
@@ -425,7 +494,9 @@ const CarsPage: React.FC = () => {
                       )}
                     </div>
                   </div>
-                  <div className={`p-4 ${viewMode === 'list' ? 'flex-1 flex flex-col justify-between' : ''}`}>
+                  <div
+                    className={`p-4 ${viewMode === "list" ? "flex-1 flex flex-col justify-between" : ""}`}
+                  >
                     <div>
                       <h3 className="text-lg font-semibold text-gray-900 mb-1">
                         {car.manufacture_year} {car.brand} {car.model}
@@ -435,18 +506,24 @@ const CarsPage: React.FC = () => {
                       </p>
                       <div className="text-sm text-gray-600 space-y-1">
                         <p>{car.mileage.toLocaleString()} kilometers</p>
-                        <p>{car.fuel_type} • {car.transmission}</p>
+                        <p>
+                          {car.fuel_type} • {car.transmission}
+                        </p>
                         <p>{car.location}</p>
                       </div>
                     </div>
-                    <div className={`${viewMode === 'list' ? 'mt-4' : 'mt-4'} space-y-2`}>
+                    <div
+                      className={`${viewMode === "list" ? "mt-4" : "mt-4"} space-y-2`}
+                    >
                       <button
-                        onClick={() => window.location.href = `/cars/${car.slug}`}
+                        onClick={() =>
+                          (window.location.href = `/cars/${car.slug}`)
+                        }
                         className="w-full px-4 py-2 bg-[#2EC4B6] text-white rounded-lg hover:bg-teal-600 transition-colors"
                       >
                         View Details
                       </button>
-                      <StartChatButton 
+                      <StartChatButton
                         carSlug={car.slug}
                         sellerUsername={car.seller}
                         variant="secondary"
@@ -468,21 +545,23 @@ const CarsPage: React.FC = () => {
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
-                
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                  <button
-                    key={page}
-                    onClick={() => goToPage(page)}
-                    className={`px-4 py-2 rounded-lg transition-colors ${
-                      currentPage === page
-                        ? 'bg-[#2EC4B6] text-white'
-                        : 'border border-gray-300 hover:bg-gray-50'
-                    }`}
-                  >
-                    {page}
-                  </button>
-                ))}
-                
+
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                  (page) => (
+                    <button
+                      key={page}
+                      onClick={() => goToPage(page)}
+                      className={`px-4 py-2 rounded-lg transition-colors ${
+                        currentPage === page
+                          ? "bg-[#2EC4B6] text-white"
+                          : "border border-gray-300 hover:bg-gray-50"
+                      }`}
+                    >
+                      {page}
+                    </button>
+                  ),
+                )}
+
                 <button
                   onClick={() => goToPage(currentPage + 1)}
                   disabled={currentPage === totalPages}

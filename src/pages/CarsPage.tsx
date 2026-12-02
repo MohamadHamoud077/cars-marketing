@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CarListing, useCars } from '../context/CarsContext';
 import { Car, Search, Filter, Grid, List, ChevronLeft, ChevronRight, Star } from 'lucide-react';
@@ -7,7 +7,7 @@ import StartChatButton from '../components/StartChatButton';
 
 const CarsPage: React.FC = () => {
   const { cars, searchCars } = useCars();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState('');
   const [filteredCars, setFilteredCars] = useState<CarListing[]>([]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -23,10 +23,10 @@ const CarsPage: React.FC = () => {
 
   const carsPerPage = 12;
   const category = searchParams.get('category');
-  const search = searchParams.get('search');
+  const search = searchParams.get('search') || '';
 
   // Utility function to sort cars by premium priority
-  const sortCarsByPriority = (carsToSort: CarListing[]) => {
+  const sortCarsByPriority = useCallback((carsToSort: CarListing[]) => {
     return [...carsToSort].sort((a, b) => {
       // First sort by premium status and priority
       if (a.is_premium_listing && !b.is_premium_listing) return -1;
@@ -43,57 +43,38 @@ const CarsPage: React.FC = () => {
       const dateB = new Date(b.created_at || 0);
       return dateB.getTime() - dateA.getTime();
     });
-  };
+  }, []);
 
-  // Listen for changes in the URL (search param) and update searchTerm and filteredCars accordingly
   useEffect(() => {
-    const search = searchParams.get('search') || '';
     setSearchTerm(search);
 
-    const fetchSearchResults = async () => {
-      if (search) {
-        const searchResults = await searchCars(search);
-        const sortedResults = sortCarsByPriority(searchResults);
-        setFilteredCars(sortedResults);
+    let isCurrentSearch = true;
+    if (search.trim()) {
+      searchCars(search.trim()).then(searchResults => {
+        if (!isCurrentSearch) return;
+        setFilteredCars(sortCarsByPriority(searchResults));
         setCurrentPage(1);
-      } else {
-        const sortedCars = sortCarsByPriority(cars);
-        setFilteredCars(sortedCars);
-      }
-    };
-
-    fetchSearchResults();
-  }, [searchParams, cars, searchCars]);
-
-  useEffect(() => {
-    const fetchCategoryOrSearch = async () => {
-      if (search) {
-        const searchResults = await searchCars(search);
-        const sortedResults = sortCarsByPriority(searchResults);
-        setFilteredCars(sortedResults);
-        setSearchTerm(search);
-      } else {
-        const sortedCars = sortCarsByPriority(cars);
-        setFilteredCars(sortedCars);
-      }
-    };
-
-    fetchCategoryOrSearch();
-  }, [search, cars, searchCars]);
-
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchTerm.trim()) {
-      window.history.replaceState(null, '', `?search=${encodeURIComponent(searchTerm)}`);
-      const results = await searchCars(searchTerm);
-      const sortedResults = sortCarsByPriority(results);
-      setFilteredCars(sortedResults);
-      setCurrentPage(1);
+      });
     } else {
-      window.history.replaceState(null, '', window.location.pathname);
-      const sortedCars = sortCarsByPriority(cars);
-      setFilteredCars(sortedCars);
+      setFilteredCars(sortCarsByPriority(cars));
+      setCurrentPage(1);
     }
+
+    return () => {
+      isCurrentSearch = false;
+    };
+  }, [cars, search, searchCars, sortCarsByPriority]);
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nextSearchParams = new URLSearchParams(searchParams);
+    const query = searchTerm.trim();
+    if (query) {
+      nextSearchParams.set('search', query);
+    } else {
+      nextSearchParams.delete('search');
+    }
+    setSearchParams(nextSearchParams, { replace: true });
   };
 
   const handleFilterChange = (filterName: string, value: string) => {
@@ -137,6 +118,9 @@ const CarsPage: React.FC = () => {
       transmission: ''
     });
     setSearchTerm('');
+    const nextSearchParams = new URLSearchParams(searchParams);
+    nextSearchParams.delete('search');
+    setSearchParams(nextSearchParams, { replace: true });
     const sortedCars = sortCarsByPriority(cars);
     setFilteredCars(sortedCars);
     setCurrentPage(1);

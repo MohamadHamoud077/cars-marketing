@@ -17,10 +17,15 @@ const isIncomingMessage = (data: unknown): data is ChatMessage => {
   if (typeof data !== 'object' || data === null) return false;
   const message = data as Record<string, unknown>;
   return (typeof message.id === 'string' || typeof message.id === 'number') &&
-    typeof message.sender === 'string' &&
+    (typeof message.sender === 'string' || typeof message.sender === 'number') &&
     typeof message.message === 'string' &&
     typeof message.timestamp === 'string';
 };
+
+const normalizeSearchValue = (value: unknown): string =>
+  typeof value === 'string' || typeof value === 'number'
+    ? String(value).trim().toLowerCase()
+    : '';
 
 const ChatPage: React.FC = () => {
   const { user, getAccessToken } = useUser();
@@ -28,12 +33,14 @@ const ChatPage: React.FC = () => {
     conversations,
     isLoading,
     error,
+    clearConversations,
     fetchConversations,
     fetchMessages,
     createWebSocketConnection,
     clearError
   } = useChat();
   const location = useLocation();
+  const userIdentity = user ? `${user.id}:${user.username}:${user.email}` : null;
   
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null);
   const [messageText, setMessageText] = useState('');
@@ -48,7 +55,17 @@ const ChatPage: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const activeConversationRef = useRef<string | null>(null);
   const handledInitialConversationRef = useRef<string | null>(null);
+  const previousUserIdentityRef = useRef(userIdentity);
+  const loadedConversationsUserRef = useRef<string | null>(null);
+  const conversationRequestRef = useRef(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const isCurrentUserIdentity = useCallback((identity: string | number | null | undefined) => {
+    if (identity === undefined || identity === null) return false;
+    const normalizedIdentity = String(identity).trim().toLowerCase();
+    return [user?.id, user?.username, user?.email]
+      .some(value => value?.trim().toLowerCase() === normalizedIdentity);
+  }, [user?.email, user?.id, user?.username]);
 
   // Always scroll to bottom of the chat box only
   const scrollToBottom = (force = false) => {
@@ -67,14 +84,14 @@ const ChatPage: React.FC = () => {
     if (messages.length > 0) {
       const lastMessage = messages[messages.length - 1];
       // Only scroll if the last message is NOT from the current user
-      if (lastMessage.sender !== user?.username) {
+      if (!isCurrentUserIdentity(lastMessage.sender)) {
         const timer = setTimeout(() => {
           scrollToBottom();
         }, 50);
         return () => clearTimeout(timer);
       }
     }
-  }, [messages, user?.username]);
+  }, [isCurrentUserIdentity, messages]);
 
   const connectWebSocket = useCallback((conversationId: string) => {
     const previousSocket = wsRef.current;
@@ -198,21 +215,55 @@ const ChatPage: React.FC = () => {
   };
 
   useEffect(() => {
+    if (previousUserIdentityRef.current === userIdentity) return;
+
+    previousUserIdentityRef.current = userIdentity;
+    loadedConversationsUserRef.current = null;
+    conversationRequestRef.current += 1;
+    const previousSocket = wsRef.current;
+    wsRef.current = null;
+    activeConversationRef.current = null;
+    if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
+      previousSocket.close(1000, 'Account changed');
+    }
+
+    clearConversations();
+    setSelectedConversation(null);
+    setMessages([]);
+    setMessageText('');
+    setHasLoadedConversations(false);
+    setIsLoadingMessages(false);
+    setSocketStatus('idle');
+    setConnectionError(null);
+    setMessagesError(null);
+    handledInitialConversationRef.current = null;
+  }, [clearConversations, userIdentity]);
+
+  useEffect(() => {
     if (user) {
       setHasLoadedConversations(false);
+      loadedConversationsUserRef.current = null;
+      const requestId = ++conversationRequestRef.current;
+      const requestedUserIdentity = userIdentity;
       fetchConversations()
-        .then(() => setHasLoadedConversations(true))
+        .then(() => {
+          if (requestId !== conversationRequestRef.current) return;
+          loadedConversationsUserRef.current = requestedUserIdentity;
+          setHasLoadedConversations(true);
+        })
         .catch(error => {
+          if (requestId !== conversationRequestRef.current) return;
           console.error('Failed to load conversations:', error);
           setHasLoadedConversations(true);
         });
     }
-  }, [user, fetchConversations]);
+  }, [user, userIdentity, fetchConversations]);
 
   useEffect(() => {
     const state = location.state as { selectedConversationId?: string } | null;
     const conversationId = state?.selectedConversationId;
-    if (!conversationId || !hasLoadedConversations || isLoading) {
+    if (!conversationId || !userIdentity || !hasLoadedConversations || isLoading ||
+      loadedConversationsUserRef.current !== userIdentity) {
       return;
     }
 
@@ -230,7 +281,7 @@ const ChatPage: React.FC = () => {
     handledInitialConversationRef.current = conversationId;
     setMessagesError(null);
     handleConversationSelect(conversationId);
-  }, [conversations, handleConversationSelect, hasLoadedConversations, isLoading, location.state]);
+  }, [conversations, handleConversationSelect, hasLoadedConversations, isLoading, location.state, userIdentity]);
 
   useEffect(() => {
     return () => {
@@ -243,31 +294,54 @@ const ChatPage: React.FC = () => {
     };
   }, []);
 
-  const selectedConversationData = conversations.find(c => c.conversation_id === selectedConversation);
-  const filteredConversations = conversations.filter(conversation => {
-    const searchInName = user?.username === conversation.buyer ? conversation.seller : conversation.buyer;
-    const searchInCar = `${conversation.car.brand} ${conversation.car.model}`;
-    return (
-      searchInName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      searchInCar.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  });
-
-  // Helper function to get participant name
   const getParticipantName = (conversation: Conversation) => {
-    return user?.username === conversation.buyer ? conversation.seller : conversation.buyer;
+    const currentUserIsBuyer = isCurrentUserIdentity(conversation.buyer) ||
+      isCurrentUserIdentity(conversation.buyer_profile?.username);
+    const currentUserIsSeller = isCurrentUserIdentity(conversation.seller) ||
+      isCurrentUserIdentity(conversation.seller_profile?.username);
+
+    if (currentUserIsBuyer) {
+      return conversation.seller_profile?.username || conversation.seller;
+    }
+    if (currentUserIsSeller) {
+      return conversation.buyer_profile?.username || conversation.buyer;
+    }
+    return conversation.seller_profile?.username || conversation.seller;
   };
 
-  // Helper function to get participant profile picture
   const getParticipantProfilePicture = (conversation: Conversation) => {
-    if (user?.username === conversation.buyer) {
-      // Current user is buyer, show seller's profile picture
+    const currentUserIsBuyer = isCurrentUserIdentity(conversation.buyer) ||
+      isCurrentUserIdentity(conversation.buyer_profile?.username);
+    const currentUserIsSeller = isCurrentUserIdentity(conversation.seller) ||
+      isCurrentUserIdentity(conversation.seller_profile?.username);
+
+    if (currentUserIsBuyer) {
       return conversation.seller_profile?.profilePicture || null;
-    } else {
-      // Current user is seller, show buyer's profile picture
+    }
+    if (currentUserIsSeller) {
       return conversation.buyer_profile?.profilePicture || null;
     }
+    return null;
   };
+
+  const selectedConversationData = conversations.find(c => c.conversation_id === selectedConversation);
+  const searchTerms = normalizeSearchValue(searchTerm).split(/\s+/).filter(Boolean);
+  const filteredConversations = conversations.filter(conversation => {
+    if (searchTerms.length === 0) return true;
+
+    const searchableText = [
+      getParticipantName(conversation),
+      conversation.buyer,
+      conversation.seller,
+      conversation.buyer_profile?.username,
+      conversation.seller_profile?.username,
+      conversation.car?.brand,
+      conversation.car?.model,
+      conversation.car?.slug,
+    ].map(normalizeSearchValue).filter(Boolean).join(' ');
+
+    return searchTerms.every(term => searchableText.includes(term));
+  });
 
   // Helper function to format timestamp
   const formatTimestamp = (timestamp: string) => {
@@ -481,7 +555,7 @@ const ChatPage: React.FC = () => {
                   ) : (
                     messages.map((message, index) => {
                       // Fix: Properly determine if message is from current user
-                      const isCurrentUser = message.sender === user?.username;
+                      const isCurrentUser = isCurrentUserIdentity(message.sender);
                       
                       return (
                         <div

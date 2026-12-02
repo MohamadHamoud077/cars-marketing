@@ -131,7 +131,7 @@ export const CarsProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [error, setError] = useState<string | null>(null);
 
   // Add this utility function to sort cars by premium priority
-  const sortCarsByPriority = (cars: CarListing[]) => {
+  const sortCarsByPriority = useCallback((cars: CarListing[]) => {
     return [...cars].sort((a, b) => {
       // First sort by premium status and priority
       if (a.is_premium_listing && !b.is_premium_listing) return -1;
@@ -148,7 +148,7 @@ export const CarsProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const dateB = new Date(b.created_at || 0);
       return dateB.getTime() - dateA.getTime();
     });
-  };
+  }, []);
 
   // Fetch cars from API
   const fetchCars = async () => {
@@ -423,7 +423,7 @@ export const CarsProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     });
   };
 
-  const searchCars = async (searchTerm: string): Promise<CarListing[]> => {
+  const searchCars = useCallback(async (searchTerm: string): Promise<CarListing[]> => {
     setIsLoading(true);
     setError(null);
     try {
@@ -440,7 +440,7 @@ export const CarsProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [sortCarsByPriority]);
 
   return (
     <CarsContext.Provider value={{
